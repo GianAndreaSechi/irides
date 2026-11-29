@@ -20,7 +20,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="irides",
         description="Inspect databases and generate Git-ready documentation through Irides core.",
     )
-    parser.add_argument("--version", action="version", version="irides 0.1.3")
+    parser.add_argument("--version", action="version", version="irides 0.1.4")
     parser.add_argument(
         "-e", "--env-file", dest="env_file", help="Path to .env file to load variables from"
     )
