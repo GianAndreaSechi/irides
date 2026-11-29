@@ -5,7 +5,7 @@ from setuptools import find_packages, setup
 # Exposes both the canonical ``irides_core`` namespace and the backward-compatible
 # ``core.db_connector`` imports used across existing services.
 discovered = find_packages(
-    where=str(Path(__file__).parent), exclude=["tests*", "basic_test*"]
+    where=str(Path(__file__).parent), exclude=["tests*", "basic_test*", "irides_core*"]
 )
 packages = [
     "core",
