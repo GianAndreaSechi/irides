@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import List, Optional
 
+from irides_core import BaseMetadataStore, ExportFormat, ExportOptions, FileMetadataStore, get_metadata_store
+
 from .ai_refiner import refine_with_ai
 from .detectors import DatabaseDetector, ScanContext, TechnologyDetector
 from .layout import ProjectLayoutResolver
@@ -78,12 +80,30 @@ def _build_pr_body(results: List[ProjectPrismResult]) -> str:
     return "\n".join(lines)
 
 
-def run_prism(options: Optional[PrismOptions] = None) -> PrismReport:
+def run_prism(
+    options: Optional[PrismOptions] = None,
+    *,
+    metadata_store: Optional[BaseMetadataStore] = None,
+) -> PrismReport:
     """Execute static (and optional AI) repository discovery across all input targets."""
     opts = options or PrismOptions()
     layout = ProjectLayoutResolver()
     tech_detector = TechnologyDetector()
     db_detector = DatabaseDetector()
+
+    wants_catalog = (not opts.dry_run) and (
+        opts.save_metadata or opts.export_markdown or opts.export_okf
+    )
+    store: Optional[BaseMetadataStore] = None
+    export_formats: List[ExportFormat] = []
+    if wants_catalog:
+        store = metadata_store if metadata_store is not None else get_metadata_store()
+        if opts.export_markdown:
+            export_formats.append(ExportFormat.MARKDOWN)
+        if opts.export_okf:
+            export_formats.append(ExportFormat.OKF)
+    catalog_export_options = ExportOptions(formats=export_formats)
+    saved_catalog_count = 0
 
     report = PrismReport(ok=True)
     input_paths = opts.paths or ["."]
@@ -199,6 +219,73 @@ def run_prism(options: Optional[PrismOptions] = None) -> PrismReport:
                                 report.errors.append(outcome.message or f"Conflict on {outcome.path}")
 
                     mode_used = "ai" if ai_status == "applied" else "static"
+                    catalog_exports: List[str] = []
+                    if wants_catalog and isinstance(store, FileMetadataStore):
+                        project_key = (
+                            target.project_id
+                            if target.relative_path == "."
+                            else f"{target.repo_root.name}/{target.relative_path}"
+                        )
+                        if opts.only in {"all", "database"}:
+                            store.save_prism_metadata(
+                                project_key,
+                                "database",
+                                db_doc.model_dump(mode="json", exclude_none=True),
+                                export_options=catalog_export_options,
+                                save_metadata=opts.save_metadata,
+                                rebuild_index=False,
+                            )
+                            saved_catalog_count += 1
+                            if opts.save_metadata:
+                                catalog_exports.append(
+                                    str(store._get_prism_file_path(project_key, "database"))
+                                )
+                            for fmt in catalog_export_options.formats:
+                                sub = (
+                                    Path(ExportFormat.OKF.value) / "catalog"
+                                    if fmt == ExportFormat.OKF
+                                    else Path(fmt.value)
+                                )
+                                catalog_exports.append(
+                                    str(
+                                        store.artifact_store.base_dir
+                                        / sub
+                                        / store.artifact_store._relative_prism_path(
+                                            {"project_key": project_key, "doc_type": "database"}
+                                        )
+                                    )
+                                )
+
+                        if opts.only in {"all", "technology"}:
+                            store.save_prism_metadata(
+                                project_key,
+                                "technology",
+                                tech_doc.model_dump(mode="json", exclude_none=True),
+                                export_options=catalog_export_options,
+                                save_metadata=opts.save_metadata,
+                                rebuild_index=False,
+                            )
+                            saved_catalog_count += 1
+                            if opts.save_metadata:
+                                catalog_exports.append(
+                                    str(store._get_prism_file_path(project_key, "technology"))
+                                )
+                            for fmt in catalog_export_options.formats:
+                                sub = (
+                                    Path(ExportFormat.OKF.value) / "catalog"
+                                    if fmt == ExportFormat.OKF
+                                    else Path(fmt.value)
+                                )
+                                catalog_exports.append(
+                                    str(
+                                        store.artifact_store.base_dir
+                                        / sub
+                                        / store.artifact_store._relative_prism_path(
+                                            {"project_key": project_key, "doc_type": "technology"}
+                                        )
+                                    )
+                                )
+
                     proj_res = ProjectPrismResult(
                         project=target.project_id,
                         root_path=str(target.root_path),
@@ -209,6 +296,7 @@ def run_prism(options: Optional[PrismOptions] = None) -> PrismReport:
                         database_doc=db_doc if opts.only in {"all", "database"} else None,
                         technology_doc=tech_doc if opts.only in {"all", "technology"} else None,
                         files=file_outcomes,
+                        catalog_exports=catalog_exports,
                     )
                     report.targets.append(proj_res)
                     ws_results.append(proj_res)
@@ -272,6 +360,16 @@ def run_prism(options: Optional[PrismOptions] = None) -> PrismReport:
                         message=str(exc),
                     )
                 )
+
+    if (
+        saved_catalog_count > 0
+        and isinstance(store, FileMetadataStore)
+        and opts.export_okf
+    ):
+        try:
+            store.artifact_store.rebuild_okf_index()
+        except Exception as exc:
+            report.warnings.append(f"Failed to rebuild OKF index: {exc}")
 
     has_conflicts = any(
         f.status == "conflict_unmanaged" for t in report.targets for f in t.files

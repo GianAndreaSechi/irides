@@ -27,6 +27,9 @@ class PrismOptions(BaseModel):
     branch: str = "irides/docs-update"
     pr_title: Optional[str] = None
     pr_draft: bool = False
+    save_metadata: bool = False
+    export_markdown: bool = False
+    export_okf: bool = False
 
 
 class ProjectTarget(BaseModel):
@@ -83,6 +86,7 @@ class ProjectPrismResult(BaseModel):
     database_doc: Optional[DatabaseOverviewDoc] = None
     technology_doc: Optional[TechnologyOverviewDoc] = None
     files: List[FileWriteOutcome] = Field(default_factory=list)
+    catalog_exports: List[str] = Field(default_factory=list)
 
 
 class PrismReport(BaseModel):

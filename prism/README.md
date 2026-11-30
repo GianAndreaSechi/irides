@@ -91,6 +91,16 @@ When `--output-dir` is set, outputs are always nested by project so multiple run
 
 When combined with `--open-pr`, files are written inside the repository for the Pull Request **and** mirrored into `--output-dir`.
 
+## Unified Metadata & OKF Export Pipeline
+
+Like `irides describe`, the `irides-prism` / `irides prism` CLI (and `worker_prism`) delegates canonical JSON persistence and derived **Markdown + OKF v0.2** catalog exports to Irides' shared `FileMetadataStore` and `FileArtifactStore`:
+
+- Canonical JSON: `STORAGE_METADATA_DIR/prism/{project}/database.json` and `technology.json`
+- Derived Markdown: `STORAGE_EXPORT_DIR/markdown/prism/{project}/database.md` and `technology.md`
+- Derived OKF v0.2: `STORAGE_EXPORT_DIR/okf/catalog/prism/{project}/database.md` and `technology.md` (indexed alongside DB tables in `okf/catalog/index.md`)
+
+Opt out cleanly with `--no-save-metadata`, `--no-export-markdown`, or `--no-export-okf`.
+
 ## Async Platform Integration
 
 For asynchronous multi-repository scans triggered via REST API (`POST /api/v1/prism/scan`) or MCP (`enqueue_prism_scan`), see [worker_prism/README.md](../worker_prism/README.md), [api/README.md](../api/README.md), and [infra/README.md](../infra/README.md).

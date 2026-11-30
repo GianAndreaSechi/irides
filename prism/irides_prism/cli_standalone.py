@@ -92,6 +92,27 @@ def add_prism_arguments(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="Open Pull/Merge Request as draft",
     )
+    parser.add_argument(
+        "--no-save-metadata",
+        dest="save_metadata",
+        action="store_false",
+        default=True,
+        help="Skip saving canonical JSON metadata in STORAGE_METADATA_DIR",
+    )
+    parser.add_argument(
+        "--no-export-markdown",
+        dest="export_markdown",
+        action="store_false",
+        default=True,
+        help="Disable the default Markdown export under STORAGE_EXPORT_DIR",
+    )
+    parser.add_argument(
+        "--no-export-okf",
+        dest="export_okf",
+        action="store_false",
+        default=True,
+        help="Disable the default OKF v0.2 catalog bundle export",
+    )
 
 
 def options_from_args(args: argparse.Namespace) -> PrismOptions:
@@ -112,6 +133,9 @@ def options_from_args(args: argparse.Namespace) -> PrismOptions:
         branch=args.branch,
         pr_title=args.pr_title,
         pr_draft=bool(args.pr_draft),
+        save_metadata=bool(args.save_metadata),
+        export_markdown=bool(args.export_markdown),
+        export_okf=bool(args.export_okf),
     )
 
 
