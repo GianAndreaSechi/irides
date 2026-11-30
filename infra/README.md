@@ -46,4 +46,8 @@ All keys are namespaced using `CACHE_KEY_PREFIX` (default: `irides`).
 | `{prefix}:prism:job:{id}` | Hash | Prism Job Metadata (TTL: `SCAN_RESULTS_TTL_SECONDS`, default 7 days) |
 | `{prefix}:prism:results:{id}` | List | Prism Repository Discovery Payloads (TTL: `SCAN_RESULTS_TTL_SECONDS`, default 7 days) |
 | `{prefix}:prism:jobs` | Sorted Set | Prism Job Index ordered by creation timestamp (auto-pruned via `zremrangebyscore`) |
+| `{prefix}:enrichment:queue` | Stream | Enrichment Job Queue (consumed by `enrichment-workers` consumer group) |
+| `{prefix}:enrichment:job:{id}` | Hash | Enrichment Job Metadata (TTL: `SCAN_RESULTS_TTL_SECONDS`, default 7 days) |
+| `{prefix}:enrichment:results:{id}` | List | Enrichment Report Payloads (TTL: `SCAN_RESULTS_TTL_SECONDS`, default 7 days) |
+| `{prefix}:enrichment:jobs` | Sorted Set | Enrichment Job Index ordered by creation timestamp (auto-pruned via `zremrangebyscore`) |
 

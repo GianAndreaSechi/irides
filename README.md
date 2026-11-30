@@ -222,10 +222,12 @@ The system is split into microservices connected via Docker networks and Redis S
 - **`packages/core/`**: Shared Python library (`irides_core` / `core.db_connector`) providing the `Catalog` facade, connector abstractions, Pydantic models (including shared discovery and `PrismJob` models), optional Redis caching, configuration loaders, multi-format export engines (Markdown & OKF), manifest validator, reusable `LLMJsonClient`, `JobStore`, and `PrismJobStore`.
 - **`packages/cli/`**: Command-line interface (`irides`) for local introspection, metadata management, offline export regeneration, manifest validation, and extensible CLI plugins (`irides.cli_plugins`).
 - **`packages/prism/`**: Standalone/plugin repository discovery package (`irides-prism`) generating standardized `database.md` and `technology.md` files for local folders, monorepos, and GitHub/GitLab repositories.
-- **`services/api/`**: FastAPI web service exposing the versioned REST API, Prism async scan endpoints, Metadata API, and Web UI (`/ui`).
+- **`packages/enrichment/`**: Standalone/plugin catalog & Markdown enrichment package (`irides-enrichment`) adding base preformatters, PK/FK wikilinks (`[[path|alias]]`), `database.md` catalog links, and optional AI inference & TL;DRs.
+- **`services/api/`**: FastAPI web service exposing the versioned REST API, Prism & Enrichment async scan endpoints, Metadata API, and Web UI (`/ui`).
 - **`services/worker/`**: Async task consumer executing background database table scans, writing metadata and generating derived export artifacts.
 - **`services/worker_prism/`**: Dedicated async consumer isolated from DB credentials, executing multi-repository `irides-prism` scans (`git` + optional PRs + central vault output).
-- **`services/mcp/`**: FastMCP server exposing introspection, metadata, DB scan, and Prism discovery tools directly to AI assistants.
+- **`services/worker_enrichment/`**: Dedicated async consumer executing catalog and Markdown `irides-enrichment` jobs (`{prefix}:enrichment:queue`).
+- **`services/mcp/`**: FastMCP server exposing introspection, metadata, DB scan, Prism discovery, and Enrichment tools directly to AI assistants.
 - **`infra/`**: Shared Redis container and `irides-net` Docker network.
 
 ---
@@ -250,6 +252,9 @@ All API endpoints are served under the `/api/v1` prefix.
 | `POST` | `/api/v1/prism/scan` | `paths`, `mode?`, `output_dir?`, `only?`, `use_ai?`, `force?`, `dry_run?`, `open_pr?`, ... | Enqueue async `irides-prism` repo discovery job (HTTP 202) |
 | `GET` | `/api/v1/prism/scan/{job_id}` | `include_results?` | Get Prism scan job status and optional results |
 | `GET` | `/api/v1/prism/scans` | `limit?` | List recent Prism scan jobs (newest first) |
+| `POST` | `/api/v1/enrichment/run` | `paths?`, `config_name?`, `instance_name?`, `use_ai?`, `dry_run?`, ... | Enqueue async `irides-enrichment` catalog/Markdown enrichment job (HTTP 202) |
+| `GET` | `/api/v1/enrichment/run/{job_id}` | `include_results?` | Get Enrichment job status and optional results |
+| `GET` | `/api/v1/enrichment/runs` | `limit?` | List recent Enrichment jobs (newest first) |
 
 Scope fields are all optional — omitting any field expands the operation to all available values at that level. Send header `no-cache: true` to bypass the Redis introspection cache.
 
