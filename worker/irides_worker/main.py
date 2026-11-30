@@ -37,7 +37,7 @@ class WorkerSettings:
     redis_port: int = int(os.getenv("REDIS_PORT", 6379))
     redis_db: int = int(os.getenv("REDIS_DB", 0))
     redis_ttl: int = int(os.getenv("REDIS_TTL_SECONDS", 86400))
-    cache_prefix: str = os.getenv("CACHE_KEY_PREFIX", "multi-db-connector")
+    cache_prefix: str = os.getenv("CACHE_KEY_PREFIX", "irides")
     redis_socket_connect_timeout: float = float(os.getenv("REDIS_SOCKET_CONNECT_TIMEOUT_SECONDS", 2))
     redis_cache_socket_timeout: float = float(os.getenv("REDIS_CACHE_SOCKET_TIMEOUT_SECONDS", 2))
     # How long to block waiting for new stream messages (ms)
