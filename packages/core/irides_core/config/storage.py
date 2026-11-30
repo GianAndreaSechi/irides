@@ -768,6 +768,48 @@ class FileMetadataStore(BaseMetadataStore):
                 records.append(record)
         return records
 
+    def save_table_enrichment(
+        self,
+        config_name: str,
+        instance_name: str,
+        schema_name: str,
+        table_name: str,
+        enrichment: Dict[str, Any],
+        *,
+        export_options: Optional[ExportOptions] = None,
+        rebuild_index: bool = True,
+    ) -> Optional[Dict[str, Any]]:
+        """Attach enrichment data to an existing canonical DB table JSON and optionally export."""
+        file_path = self._get_file_path(config_name, instance_name, schema_name, table_name)
+        existing = self.get_table_metadata(config_name, instance_name, schema_name, table_name)
+        if existing is None:
+            return None
+        updated = {**existing, "enrichment": enrichment}
+        self._atomic_write_json(file_path, updated)
+        if export_options is not None:
+            self.artifact_store.export(updated, export_options, rebuild_index=rebuild_index)
+        return updated
+
+    def save_prism_enrichment(
+        self,
+        project_key: str,
+        doc_type: str,
+        enrichment: Dict[str, Any],
+        *,
+        export_options: Optional[ExportOptions] = None,
+        rebuild_index: bool = True,
+    ) -> Optional[Dict[str, Any]]:
+        """Attach enrichment data to an existing canonical Prism JSON and optionally export."""
+        file_path = self._get_prism_file_path(project_key, doc_type)
+        existing = self.get_prism_metadata(project_key, doc_type)
+        if existing is None:
+            return None
+        updated = {**existing, "enrichment": enrichment}
+        self._atomic_write_json(file_path, updated)
+        if export_options is not None:
+            self.artifact_store.export(updated, export_options, rebuild_index=rebuild_index)
+        return updated
+
     def export_all(
         self,
         export_options: Optional[ExportOptions] = None,
