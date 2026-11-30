@@ -23,11 +23,19 @@ services:
       STORAGE_METADATA_DIR: /app/storage/metadata
       STORAGE_EXPORT_DIR: /app/storage/exports
       DB_CONFIG_FILE: /app/cli/.env
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      GITLAB_TOKEN: ${GITLAB_TOKEN:-}
+      IRIDES_GIT_TOKEN: ${IRIDES_GIT_TOKEN:-}
+      LITELLM_MODEL: ${LITELLM_MODEL:-gpt-4o-mini}
+      LITELLM_API_KEY: ${LITELLM_API_KEY:-}
+      LITELLM_API_BASE: ${LITELLM_API_BASE:-}
     networks:
       - irides-net
     volumes:
       - ../cli:/app/cli
       - ../core:/app/core
+      - ../prism:/app/prism
+      - ../examples:/app/examples
       - ../storage:/app/storage
 
 networks:
