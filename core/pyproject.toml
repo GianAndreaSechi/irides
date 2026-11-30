@@ -7,7 +7,7 @@ name = "irides-core"
 version = "0.2.0"
 description = "A Python library for extracting structured database metadata to provide reliable context to AI systems and data-driven applications."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = {text = "Apache-2.0"}
 authors = [
     {name = "Gian Andrea Sechi", email = "me@gianandreasechi.com"}
@@ -19,7 +19,6 @@ classifiers = [
     "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",

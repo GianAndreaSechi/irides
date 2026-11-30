@@ -5,15 +5,11 @@ from __future__ import annotations
 import fnmatch
 import json
 import re
+import tomllib
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import yaml
-
-try:
-    import tomllib
-except ImportError:  # pragma: no cover
-    import tomli as tomllib  # type: ignore[no-redef]
 
 from irides_core import ConfidenceLevel, DocEvidence, TechnologyEntry, TechnologyOverviewDoc
 

@@ -5,14 +5,10 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
+import tomllib
 from pathlib import Path
 from typing import Iterable, List, Literal, Optional, Sequence
 import yaml
-
-try:
-    import tomllib
-except ImportError:  # pragma: no cover - Python <3.11 fallback
-    import tomli as tomllib  # type: ignore[no-redef]
 
 from .models import ProjectTarget
 from .security import is_excluded_dir
