@@ -12,13 +12,15 @@ from .tools.healtz_tools import register_tools as register_healthz_tools
 from .tools.database_tools import register_tools as register_database_tools
 from .tools.scan_tools import register_tools as register_scan_tools
 from .tools.metadata_tools import register_tools as register_metadata_tools
+from .tools.prism_tools import register_tools as register_prism_tools
 
-mcp = FastMCP("Multi-DB Connector Control Plane (MCP)")
+mcp = FastMCP("Irides Control Plane (MCP)")
 
 register_healthz_tools(mcp)
 register_database_tools(mcp)
 register_scan_tools(mcp)
 register_metadata_tools(mcp)
+register_prism_tools(mcp)
 
 
 if __name__ == "__main__":

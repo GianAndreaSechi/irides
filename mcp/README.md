@@ -34,6 +34,16 @@ Typical LLM agent workflow:
 2. Poll `get_scan_job(job_id)` until `status` is `completed`, `partial`, or `failed`
 3. Call `get_scan_job(job_id, include_results=True)` to read scanned schemas
 
+### Async Repository Discovery Tools (`irides-prism`)
+
+These tools orchestrate asynchronous `irides-prism` scans across one or more local paths or Git repositories via the API and `worker_prism`.
+
+| Tool | Parameters | Description |
+|---|---|---|
+| `enqueue_prism_scan` | `paths`, `mode?`, `project_dirs?`, `output_dir?`, `only?`, `use_ai?`, `ai_model?`, `force?`, `dry_run?`, `open_pr?`, `git_provider?`, `base_branch?`, `branch?`, `pr_title?`, `pr_draft?` | Launch an async `irides-prism` job — returns `job_id` |
+| `get_prism_job` | `job_id`, `include_results?` | Check Prism job status; set `include_results=True` for TOON-compressed repository reports |
+| `list_prism_jobs` | `limit?` | List recent Prism scan jobs (newest first) |
+
 ### Metadata Store Tools (Stored Snapshots)
 
 These tools read from and write to the **stored metadata snapshots** — JSON documents saved to disk by `/describe` and scan jobs. Unlike the live introspection tools, the data here may be **stale** and may include **human-added annotations** (owner, tags, notes, etc.) that are not present in the live database.
