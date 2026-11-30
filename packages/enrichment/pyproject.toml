@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "irides-enrichment"
+version = "0.2.0"
+description = "Metadata and Markdown/OKF enrichment package for Irides: base preformatters, PK/FK wikilinks, database.md catalog linking, and optional AI inference."
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "Apache-2.0"}
+authors = [
+    {name = "Gian Andrea Sechi", email = "me@gianandreasechi.com"}
+]
+keywords = ["database", "enrichment", "wikilinks", "okf", "markdown", "irides", "catalog", "lineage"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Database",
+    "Topic :: Software Development :: Documentation",
+]
+dependencies = [
+    "irides-core>=0.2.0",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+ai = [
+    "irides-core[ai]",
+]
+all = [
+    "irides-core[ai]",
+]
+dev = [
+    "pytest>=7.0.0",
+]
+
+[project.scripts]
+irides-enrichment = "irides_enrichment.cli_standalone:main"
+
+[project.entry-points."irides.cli_plugins"]
+enrich = "irides_enrichment.cli_plugin:register_cli"
+
+[project.entry-points."irides.plugins"]
+enrichment = "irides_enrichment.plugin:get_plugin"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["irides_enrichment*"]
+
+[project.urls]
+"Source Code" = "https://github.com/GianAndreaSechi/irides/tree/main/packages/enrichment"
+"Homepage" = "https://www.gianandreasechi.com"
