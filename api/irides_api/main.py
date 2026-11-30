@@ -36,12 +36,13 @@ from api.irides_api.services.response_service import api_response
 from api.irides_api.services.scan_service import ScanService
 from core.db_connector.job_store import JobStore
 from api.irides_api.routers.metadata_router import router as metadata_router
+from api.irides_api.routers.prism_router import router as prism_router
 
 ensure_dotenv_loaded()
 
 app = FastAPI(
-    title="Multi DB Describer API",
-    description="API for connecting to various databases and performing introspection.",
+    title="Irides API",
+    description="API for connecting to various databases, performing introspection, and running repository discovery.",
     version="0.2.0",
 )
 app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
@@ -68,7 +69,7 @@ job_store = JobStore(
     host=os.getenv("REDIS_HOST", "localhost"),
     port=int(os.getenv("REDIS_PORT", 6379)),
     db=int(os.getenv("REDIS_DB", 0)),
-    prefix=os.getenv("CACHE_KEY_PREFIX", "multi-db-connector"),
+    prefix=os.getenv("CACHE_KEY_PREFIX", "irides"),
     socket_connect_timeout=float(os.getenv("REDIS_SOCKET_CONNECT_TIMEOUT_SECONDS", 2)),
 )
 scan_service = ScanService(job_store, config_service)
@@ -126,7 +127,7 @@ v1 = APIRouter(prefix="/api/v1", dependencies=[Depends(verify_api_key)])
 @v1.get("/")
 async def read_root(http_request: Request):
     logger.info("Root endpoint accessed.")
-    return api_response(http_request, "Welcome to the Multi-DB Connector API!", None)
+    return api_response(http_request, "Welcome to the Irides API!", None)
 
 @v1.get("/ping")
 async def ping(http_request: Request):
@@ -421,6 +422,7 @@ async def list_scan_jobs(
 
 
 v1.include_router(metadata_router)
+v1.include_router(prism_router)
 app.include_router(v1)
 
 
