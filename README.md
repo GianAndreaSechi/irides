@@ -16,7 +16,7 @@ You can use `irides` locally from the CLI or Python without starting Redis, Dock
 pip install -e ./core -e ./cli
 ```
 
-*(Optional extras for external engines: `pip install -e "./core[postgres,mysql,duckdb,mongo,aws,trino,ai]"`)*
+*(Optional extras for external engines, AI, and Redis: `pip install -e "./core[postgres,mysql,duckdb,mongo,aws,trino,ai,redis]"`)*
 
 ### 2. Create and Introspect a Local SQLite Database
 
@@ -140,7 +140,12 @@ irides/
 ```
 
 ```bash
-pip install -e ./prism             # or pip install "irides-cli[prism]"
+# Standalone without irides-cli or Redis:
+pip install -e ./prism             # exposes `irides-prism` CLI binary
+irides-prism ./my-monorepo --mode monorepo --output-dir ./irides/prism
+
+# Or as a plugin inside the unified `irides` CLI:
+pip install -e "./cli[prism]" -e ./prism
 irides prism ./my-monorepo --mode monorepo --output-dir ./irides/prism
 ```
 
