@@ -37,6 +37,29 @@ def render_okf(record: Dict[str, Any]) -> str:
     if record.get("notes"):
         frontmatter["notes"] = record["notes"]
 
+    enrichment = record.get("enrichment") if isinstance(record.get("enrichment"), dict) else None
+    if enrichment:
+        frontmatter["managed_by"] = "irides"
+        if enrichment.get("tldr"):
+            frontmatter["tldr"] = str(enrichment["tldr"])
+        wikilinks = []
+        seen_links = set()
+        for wl in enrichment.get("wikilinks") or []:
+            if isinstance(wl, str):
+                rendered = wl
+            elif isinstance(wl, dict) and wl.get("target"):
+                alias = wl.get("alias") or wl["target"]
+                rendered = f"[[{wl['target']}|{alias}]]"
+            else:
+                continue
+            if rendered not in seen_links:
+                seen_links.add(rendered)
+                wikilinks.append(rendered)
+        if wikilinks:
+            frontmatter["wikilinks"] = wikilinks
+        if enrichment.get("enriched_at"):
+            frontmatter["enriched_at"] = enrichment["enriched_at"]
+
     yaml_text = yaml.safe_dump(
         frontmatter,
         sort_keys=False,

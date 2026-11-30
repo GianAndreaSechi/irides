@@ -111,12 +111,17 @@ def render_prism_database_markdown(
         fm["tables"] = tables
         lines.extend([_dump_frontmatter(fm), ""])
 
+    enrichment = record.get("enrichment") if isinstance(record.get("enrichment"), dict) else None
+
     if not okf_body:
         lines.append(f"# Database Overview — {project}")
         if record.get("summary"):
             lines.extend(["", f"> {record['summary']}"])
     elif record.get("summary"):
         lines.extend([f"{heading} Summary", "", str(record["summary"])])
+
+    if enrichment and enrichment.get("tldr"):
+        lines.extend(["", f"{heading} TL;DR", "", str(enrichment["tldr"])])
 
     lines.extend(_governance_section_lines(record, heading))
 
@@ -146,6 +151,19 @@ def render_prism_database_markdown(
     else:
         lines.append("_No database instances detected._")
 
+    linked_lookup: Dict[tuple, str] = {}
+    if enrichment:
+        for lt in enrichment.get("linked_tables") or []:
+            if not isinstance(lt, dict) or not lt.get("wikilink"):
+                continue
+            tbl_name = str(lt.get("table") or "").lower()
+            sch_name = str(lt.get("schema_name") or "").lower()
+            inst_name = str(lt.get("instance") or "").lower()
+            if tbl_name:
+                linked_lookup[(inst_name, sch_name, tbl_name)] = lt["wikilink"]
+                linked_lookup[("", sch_name, tbl_name)] = lt["wikilink"]
+                linked_lookup[("", "", tbl_name)] = lt["wikilink"]
+
     lines.extend(["", f"{heading} Tables Involved", ""])
     if tables:
         lines.extend(
@@ -158,12 +176,19 @@ def render_prism_database_markdown(
             usage_str = ", ".join(tbl.get("usage") or [])
             inst_name = tbl.get("instance")
             schema_name = tbl.get("schema_name")
+            raw_table = str(tbl.get("table") or "")
+            wlink = (
+                linked_lookup.get((str(inst_name or "").lower(), str(schema_name or "").lower(), raw_table.lower()))
+                or linked_lookup.get(("", str(schema_name or "").lower(), raw_table.lower()))
+                or linked_lookup.get(("", "", raw_table.lower()))
+            )
+            table_cell = f"`{_escape(raw_table)}` ({wlink})" if wlink else f"`{_escape(raw_table)}`"
             lines.append(
                 "| {db_type} | {instance} | {schema} | {table} | {usage} | {confidence} | {evidence} |".format(
                     db_type=_escape(tbl.get("db_type") or ""),
                     instance=f"`{_escape(inst_name)}`" if inst_name else "",
                     schema=f"`{_escape(schema_name)}`" if schema_name else "",
-                    table=f"`{_escape(tbl.get('table'))}`",
+                    table=table_cell,
                     usage=_escape(usage_str),
                     confidence=_escape(tbl.get("confidence", "medium")),
                     evidence=_format_evidence(tbl.get("evidence") or []),
@@ -171,6 +196,27 @@ def render_prism_database_markdown(
             )
     else:
         lines.append("_No tables detected._")
+
+    if enrichment:
+        link_lines: List[str] = []
+        seen_links = set()
+        for wl in enrichment.get("wikilinks") or []:
+            if isinstance(wl, str):
+                wstr, rel, reason = wl, "related", None
+            elif isinstance(wl, dict) and wl.get("target"):
+                alias = wl.get("alias") or wl["target"]
+                wstr = f"[[{wl['target']}|{alias}]]"
+                rel = wl.get("relation") or "related"
+                reason = wl.get("reason")
+            else:
+                continue
+            if (rel, wstr) in seen_links:
+                continue
+            seen_links.add((rel, wstr))
+            suffix = f" — {reason}" if reason else ""
+            link_lines.append(f"- {rel}: {wstr}{suffix}")
+        if link_lines:
+            lines.extend(["", f"{heading} Related Catalog Links", ""] + link_lines)
 
     return "\n".join(lines).lstrip("\n").rstrip() + "\n"
 
@@ -316,6 +362,28 @@ def render_prism_okf(record: Dict[str, Any]) -> str:
         frontmatter["tables"] = record.get("tables") or []
     else:
         frontmatter["technologies"] = record.get("technologies") or []
+
+    enrichment = record.get("enrichment") if isinstance(record.get("enrichment"), dict) else None
+    if enrichment:
+        if enrichment.get("tldr"):
+            frontmatter["tldr"] = str(enrichment["tldr"])
+        wikilinks = []
+        seen_links = set()
+        for wl in enrichment.get("wikilinks") or []:
+            if isinstance(wl, str):
+                rendered = wl
+            elif isinstance(wl, dict) and wl.get("target"):
+                alias = wl.get("alias") or wl["target"]
+                rendered = f"[[{wl['target']}|{alias}]]"
+            else:
+                continue
+            if rendered not in seen_links:
+                seen_links.add(rendered)
+                wikilinks.append(rendered)
+        if wikilinks:
+            frontmatter["wikilinks"] = wikilinks
+        if enrichment.get("enriched_at"):
+            frontmatter["enriched_at"] = enrichment["enriched_at"]
 
     yaml_text = yaml.safe_dump(
         frontmatter,
