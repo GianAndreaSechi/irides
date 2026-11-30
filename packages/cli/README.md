@@ -139,6 +139,18 @@ irides prism https://github.com/org/repo.git --open-pr --base-branch main
 
 See [prism/README.md](../prism/README.md) for details on the `managed_by: irides` ownership policy and `--output-dir` central vault structure.
 
+## Catalog & Markdown Enrichment Plugin (`irides enrich`)
+
+When `irides-enrichment` is installed (e.g. `pip install "irides-cli[enrichment]"` or `pip install "irides-cli[all]"`), `irides` also exposes the `enrich` subcommand to connect PK/FK wikilinks across same-instance DB tables, link `database.md` files to catalog tables, ensure base preformatters, and optionally generate AI TL;DRs:
+
+```bash
+irides enrich
+irides enrich ./examples/sqlite_demo --use-ai
+irides enrich --dry-run
+```
+
+See [enrichment/README.md](../enrichment/README.md) for full details.
+
 ## Docker
 
 The CLI reads its configuration from `packages/cli/.env` and uses the shared Redis network. Start by copying `.env.example` as shown above and configure at least one `DB_TARGETS` entry.
