@@ -35,6 +35,7 @@ from api.irides_api.models.requests.scan_request import ScanRequest
 from api.irides_api.services.response_service import api_response
 from api.irides_api.services.scan_service import ScanService
 from core.db_connector.job_store import JobStore
+from api.irides_api.routers.enrichment_router import router as enrichment_router
 from api.irides_api.routers.metadata_router import router as metadata_router
 from api.irides_api.routers.prism_router import router as prism_router
 
@@ -423,6 +424,7 @@ async def list_scan_jobs(
 
 v1.include_router(metadata_router)
 v1.include_router(prism_router)
+v1.include_router(enrichment_router)
 app.include_router(v1)
 
 
