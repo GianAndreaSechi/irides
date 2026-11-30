@@ -113,6 +113,7 @@ class FileArtifactStore:
 
     def _relative_concept_path(self, record: Dict[str, Any]) -> Path:
         return Path(
+            "database",
             self._sanitize(record["config_name"]),
             self._sanitize(record["instance_name"]),
             self._sanitize(record["schema_name"]),

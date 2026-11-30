@@ -54,16 +54,16 @@ Provides multi-format artifact exporting decoupled from raw JSON storage.
 ```text
 storage/
   metadata/
-    {config}/{instance}/{schema}/{table}.json
+    database/{config}/{instance}/{schema}/{table}.json
     prism/{project}/database.json & technology.json
   exports/
     markdown/
-      {config}/{instance}/{schema}/{table}.md
+      database/{config}/{instance}/{schema}/{table}.md
       prism/{project}/database.md & technology.md
     okf/
       catalog/
         index.md                                  # Unified OKF v0.2 index (DB tables + Prism projects)
-        {config}/{instance}/{schema}/{table}.md
+        database/{config}/{instance}/{schema}/{table}.md
         prism/{project}/database.md & technology.md
 ```
 

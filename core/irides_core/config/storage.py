@@ -170,6 +170,8 @@ class FileMetadataStore(BaseMetadataStore):
             raise ValueError(f"Refusing to access path '{path}' outside metadata root '{self.base_dir}'.")
         return path
 
+    _RESERVED_TOP_DIRS = frozenset({"exports", "prism", "database"})
+
     def _get_file_path(
         self, config_name: str, instance_name: str, schema_name: str, table_name: str
     ) -> Path:
@@ -177,23 +179,47 @@ class FileMetadataStore(BaseMetadataStore):
         safe_instance = self._sanitize(instance_name)
         safe_schema = self._sanitize(schema_name)
         safe_table = self._sanitize(table_name)
-        candidate = self.base_dir / safe_config / safe_instance / safe_schema / f"{safe_table}.json"
+        candidate = (
+            self.base_dir
+            / "database"
+            / safe_config
+            / safe_instance
+            / safe_schema
+            / f"{safe_table}.json"
+        )
         return self._ensure_confined(candidate)
 
-    def _get_legacy_file_path(
+    def _get_legacy_file_paths(
         self, config_name: str, instance_name: str, schema_name: str, table_name: str
-    ) -> Optional[Path]:
+    ) -> List[Path]:
         if any(seg in {"", ".", ".."} for seg in (config_name, instance_name, schema_name, table_name)):
-            return None
-        safe_config = self._legacy_sanitize(config_name)
-        safe_instance = self._legacy_sanitize(instance_name)
-        safe_schema = self._legacy_sanitize(schema_name)
-        safe_table = self._legacy_sanitize(table_name)
-        candidate = self.base_dir / safe_config / safe_instance / safe_schema / f"{safe_table}.json"
-        try:
-            return self._ensure_confined(candidate)
-        except ValueError:
-            return None
+            return []
+        candidates: List[Path] = []
+        tuples = [
+            (
+                self._sanitize(config_name),
+                self._sanitize(instance_name),
+                self._sanitize(schema_name),
+                self._sanitize(table_name),
+            ),
+            (
+                self._legacy_sanitize(config_name),
+                self._legacy_sanitize(instance_name),
+                self._legacy_sanitize(schema_name),
+                self._legacy_sanitize(table_name),
+            ),
+        ]
+        for cfg, inst, sch, tbl in tuples:
+            if cfg in self._RESERVED_TOP_DIRS:
+                continue
+            candidate = self.base_dir / cfg / inst / sch / f"{tbl}.json"
+            try:
+                confined = self._ensure_confined(candidate)
+            except ValueError:
+                continue
+            if confined not in candidates:
+                candidates.append(confined)
+        return candidates
 
     def _resolve_existing_file_path(
         self, config_name: str, instance_name: str, schema_name: str, table_name: str
@@ -201,9 +227,9 @@ class FileMetadataStore(BaseMetadataStore):
         primary = self._get_file_path(config_name, instance_name, schema_name, table_name)
         if primary.exists():
             return primary
-        legacy = self._get_legacy_file_path(config_name, instance_name, schema_name, table_name)
-        if legacy is not None and legacy.exists():
-            return legacy
+        for legacy in self._get_legacy_file_paths(config_name, instance_name, schema_name, table_name):
+            if legacy.exists():
+                return legacy
         return None
 
     def _cleanup_legacy_file(self, legacy_path: Optional[Path], canonical_path: Path) -> None:
@@ -315,7 +341,7 @@ class FileMetadataStore(BaseMetadataStore):
             options = options.model_copy(update={"formats": formats})
 
         file_path = self._get_file_path(config_name, instance_name, schema_name, table_name)
-        legacy_path = self._get_legacy_file_path(config_name, instance_name, schema_name, table_name)
+        legacy_paths = self._get_legacy_file_paths(config_name, instance_name, schema_name, table_name)
         existing_data = self.get_table_metadata(config_name, instance_name, schema_name, table_name) or {}
 
         # Preserve existing ai_documentation if not passed in this call
@@ -330,9 +356,10 @@ class FileMetadataStore(BaseMetadataStore):
             schema_unchanged = existing_data.get("schema_description") == schema_description
             ai_unchanged = existing_data.get("ai_documentation") == final_ai_doc
             if schema_unchanged and ai_unchanged:
-                if save_metadata and not file_path.exists() and legacy_path and legacy_path.exists():
+                if save_metadata and not file_path.exists() and any(p.exists() for p in legacy_paths):
                     self._atomic_write_json(file_path, existing_data)
-                    self._cleanup_legacy_file(legacy_path, file_path)
+                    for legacy_path in legacy_paths:
+                        self._cleanup_legacy_file(legacy_path, file_path)
                 self.artifact_store.export(existing_data, options, rebuild_index=rebuild_index)
                 logger.info(f"FileMetadataStore: No schema or AI change for {table_name}, skipping write.")
                 return {**existing_data, "_unchanged": True}
@@ -354,7 +381,8 @@ class FileMetadataStore(BaseMetadataStore):
 
         if save_metadata:
             self._atomic_write_json(file_path, metadata_record)
-            self._cleanup_legacy_file(legacy_path, file_path)
+            for legacy_path in legacy_paths:
+                self._cleanup_legacy_file(legacy_path, file_path)
             logger.info(f"FileMetadataStore: Saved table metadata for {table_name} -> {file_path}")
 
         self.artifact_store.export(metadata_record, options, rebuild_index=rebuild_index)
@@ -384,22 +412,34 @@ class FileMetadataStore(BaseMetadataStore):
     def _iter_config_dirs(self, config_name: Optional[str] = None) -> List[Path]:
         if not self.base_dir.exists():
             return []
+        db_root = self._ensure_confined(self.base_dir / "database")
         if config_name is not None:
             candidates = []
-            # Order canonical path before legacy path
+            # Order canonical path under database/ before legacy top-level paths
             for candidate_name in (self._sanitize(config_name), self._legacy_sanitize(config_name)):
+                candidate = self._ensure_confined(db_root / candidate_name)
+                if candidate.is_dir() and candidate not in candidates:
+                    candidates.append(candidate)
+            for candidate_name in (self._sanitize(config_name), self._legacy_sanitize(config_name)):
+                if candidate_name in self._RESERVED_TOP_DIRS:
+                    continue
                 candidate = self._ensure_confined(self.base_dir / candidate_name)
                 if candidate.is_dir() and candidate not in candidates:
                     candidates.append(candidate)
             return candidates
-        return sorted(
+        found: List[Path] = []
+        if db_root.is_dir():
+            found.extend(sorted((d for d in db_root.iterdir() if d.is_dir()), key=lambda p: p.name))
+        legacy_dirs = sorted(
             [
                 d
                 for d in self.base_dir.iterdir()
-                if d.is_dir() and d.name not in {"exports", "prism"}
+                if d.is_dir() and d.name not in self._RESERVED_TOP_DIRS
             ],
             key=lambda p: p.name,
         )
+        found.extend(legacy_dirs)
+        return found
 
     def _matching_subdirs(self, parent_dir: Path, logical_name: str) -> List[Path]:
         if not parent_dir.is_dir():
@@ -578,6 +618,8 @@ class FileMetadataStore(BaseMetadataStore):
 
         self._atomic_write_json(canonical_path, existing)
         self._cleanup_legacy_file(file_path, canonical_path)
+        for legacy_path in self._get_legacy_file_paths(cfg, inst, sch, tbl):
+            self._cleanup_legacy_file(legacy_path, canonical_path)
         logger.info(f"FileMetadataStore: Updated metadata for {table_name} -> {canonical_path}")
 
         self.artifact_store.export(existing, ExportOptions())

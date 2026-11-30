@@ -130,15 +130,17 @@ You can aggregate both live DB exports and repository discovery outputs into a s
 
 ```text
 irides/
-  metadata/                        # STORAGE_METADATA_DIR (canonical JSON for DB tables & prism/)
-  exports/                         # STORAGE_EXPORT_DIR (or ./irides/database)
+  metadata/                        # STORAGE_METADATA_DIR (canonical JSON under database/ & prism/)
+    database/{config}/{instance}/{schema}/{table}.json
+    prism/{project}/database.json & technology.json
+  exports/                         # STORAGE_EXPORT_DIR
     markdown/
-      {config}/{instance}/{schema}/{table}.md
+      database/{config}/{instance}/{schema}/{table}.md
       prism/{project}/database.md & technology.md
     okf/
       catalog/
         index.md                   # Unified OKF v0.2 index (DB tables + Prism projects)
-        {config}/{instance}/{schema}/{table}.md
+        database/{config}/{instance}/{schema}/{table}.md
         prism/{project}/database.md & technology.md
   prism/                           # Optional --output-dir ./irides/prism (or STORAGE_PRISM_DIR)
     {project}/database.md & technology.md
@@ -264,14 +266,17 @@ Files are organized under `STORAGE_METADATA_DIR` and `STORAGE_EXPORT_DIR`:
 ```text
 storage/
   metadata/
-    {config}/{instance}/{schema}/{table}.json
+    database/{config}/{instance}/{schema}/{table}.json
+    prism/{project}/{database|technology}.json
   exports/
     markdown/
-      {config}/{instance}/{schema}/{table}.md
+      database/{config}/{instance}/{schema}/{table}.md
+      prism/{project}/{database|technology}.md
     okf/
       catalog/
         index.md
-        {config}/{instance}/{schema}/{table}.md
+        database/{config}/{instance}/{schema}/{table}.md
+        prism/{project}/{database|technology}.md
 ```
 
 ---
