@@ -130,13 +130,18 @@ You can aggregate both live DB exports and repository discovery outputs into a s
 
 ```text
 irides/
-  metadata/                        # STORAGE_METADATA_DIR (canonical JSON)
-  database/                        # STORAGE_EXPORT_DIR=./irides/database
-    markdown/{config}/{instance}/{schema}/{table}.md
-    okf/catalog/...
-  prism/                           # --output-dir ./irides/prism (or STORAGE_PRISM_DIR)
+  metadata/                        # STORAGE_METADATA_DIR (canonical JSON for DB tables & prism/)
+  exports/                         # STORAGE_EXPORT_DIR (or ./irides/database)
+    markdown/
+      {config}/{instance}/{schema}/{table}.md
+      prism/{project}/database.md & technology.md
+    okf/
+      catalog/
+        index.md                   # Unified OKF v0.2 index (DB tables + Prism projects)
+        {config}/{instance}/{schema}/{table}.md
+        prism/{project}/database.md & technology.md
+  prism/                           # Optional --output-dir ./irides/prism (or STORAGE_PRISM_DIR)
     {project}/database.md & technology.md
-    {monorepo}/{subproject}/database.md & technology.md
 ```
 
 ```bash
