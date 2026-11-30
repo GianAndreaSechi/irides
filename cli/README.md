@@ -17,8 +17,8 @@ The CLI is organized by responsibility:
 
 ```bash
 pip install -e ./core -e ./cli
-# With Prism repository discovery plugin:
-pip install -e ./core -e "./cli[prism]" -e ./prism
+# With Redis cache support and Prism repository discovery plugin:
+pip install -e "./core[redis]" -e "./cli[prism]" -e ./prism
 ```
 
 ## Quickstart & Configuration
