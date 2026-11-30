@@ -1,14 +1,14 @@
 # Infra — Shared Infrastructure
 
-Provides the shared Redis instance and Docker network (`irides-net`) used by the **API** (introspection cache + job producer), the **Worker** (job consumer + result writer), and the **MCP Server**.
+Provides the shared Redis instance and Docker network (`irides-net`) used by the **API** (introspection cache + job producer), the **DB Worker** (`worker/`), the **Prism Worker** (`worker_prism/`), and the **MCP Server**.
 
-> ⚠️ Redis must be started **before** launching the API, Worker, or MCP services.
+> ⚠️ Redis must be started **before** launching the API, Workers, or MCP services.
 
 ---
 
 ## Why a Shared Infrastructure
 
-The API writes scan jobs to a Redis Stream (`scan:queue`), while the Worker reads from that stream. Placing Redis and the services in a shared Docker network (`irides-net`) guarantees seamless service discovery (`REDIS_HOST=redis`) across containers.
+The API writes DB scan jobs to `{prefix}:scan:queue` and repository discovery jobs to `{prefix}:prism:queue`, while the respective workers (`worker` and `worker_prism`) read from those streams. Placing Redis and the services in a shared Docker network (`irides-net`) guarantees seamless service discovery (`REDIS_HOST=redis`) across containers.
 
 ---
 
@@ -41,5 +41,9 @@ All keys are namespaced using `CACHE_KEY_PREFIX` (default: `irides`).
 | `{prefix}:scan:queue` | Stream | Job Queue (consumed by `scan-workers` consumer group) |
 | `{prefix}:scan:job:{id}` | Hash | Scan Job Metadata (TTL: `SCAN_RESULTS_TTL_SECONDS`, default 7 days) |
 | `{prefix}:scan:results:{id}` | List | Scanned `TableDescription` Payloads (TTL: `SCAN_RESULTS_TTL_SECONDS`, default 7 days) |
-| `{prefix}:scan:jobs` | Sorted Set | Job Index ordered by creation timestamp (auto-pruned via `zremrangebyscore`) |
+| `{prefix}:scan:jobs` | Sorted Set | DB Scan Job Index ordered by creation timestamp (auto-pruned via `zremrangebyscore`) |
+| `{prefix}:prism:queue` | Stream | Prism Repo Discovery Queue (consumed by `prism-workers` consumer group) |
+| `{prefix}:prism:job:{id}` | Hash | Prism Job Metadata (TTL: `SCAN_RESULTS_TTL_SECONDS`, default 7 days) |
+| `{prefix}:prism:results:{id}` | List | Prism Repository Discovery Payloads (TTL: `SCAN_RESULTS_TTL_SECONDS`, default 7 days) |
+| `{prefix}:prism:jobs` | Sorted Set | Prism Job Index ordered by creation timestamp (auto-pruned via `zremrangebyscore`) |
 

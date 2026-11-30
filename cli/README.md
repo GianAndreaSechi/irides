@@ -10,12 +10,15 @@ The CLI is organized by responsibility:
 - `irides_cli/controllers/`: maps command-line arguments to use cases;
 - `irides_cli/dto/`: immutable, typed request DTOs;
 - `irides_cli/services/`: live introspection and metadata operations using only `core`;
+- `irides_cli/plugins.py`: entry-point plugin loader (`irides.cli_plugins`) for satellite packages such as `irides-prism`;
 - `irides_cli/main.py`: composition root, JSON serialization, and process-level error handling.
 
 ## Local installation
 
 ```bash
 pip install -e ./core -e ./cli
+# With Prism repository discovery plugin:
+pip install -e ./core -e "./cli[prism]" -e ./prism
 ```
 
 ## Quickstart & Configuration
@@ -112,7 +115,29 @@ irides metadata get db1.company.com production orders
 irides metadata update db1.company.com production orders '{"owner":"data-team","tags":["billing"]}'
 ```
 
-The CLI does not include `scan` commands. They are asynchronous and explicitly require Redis Streams and the `worker` service.
+The CLI does not include async `scan` commands for DBs (those run via the API + `worker` using Redis Streams).
+
+## Repository Discovery Plugin (`irides prism`)
+
+When `irides-prism` is installed (e.g. `pip install "irides-cli[prism]"`), `irides` automatically exposes the `prism` subcommand via the `irides.cli_plugins` entry-point group to generate `database.md` and `technology.md`:
+
+```bash
+# Scan local non-Git directories or a monorepo
+irides prism ./service-a ./service-b
+irides prism ./my-monorepo --mode monorepo --output-dir ./irides/prism
+
+# Preview without writing files or overwrite pre-existing unmanaged files
+irides prism ./my-repo --dry-run
+irides prism ./my-repo --force
+
+# Optional AI refinement (when LITELLM_API_KEY / provider key is configured)
+irides prism ./my-repo --use-ai
+
+# Clone/update a Git repo and open or update a GitHub/GitLab PR
+irides prism https://github.com/org/repo.git --open-pr --base-branch main
+```
+
+See [prism/README.md](../prism/README.md) for details on the `managed_by: irides` ownership policy and `--output-dir` central vault structure.
 
 ## Docker
 
