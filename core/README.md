@@ -1,6 +1,6 @@
 # Core (`irides_core` / `core.db_connector`)
 
-Shared Python library used by the **CLI**, **API**, and **Worker**. It provides the public `Catalog` facade, database connector abstractions, Pydantic models, optional Redis cache management, configuration loading, metadata persistence, project manifest validation, and the async job store.
+Shared Python library used by the **CLI**, **Prism**, **API**, and **Workers** (`worker` & `worker_prism`). It provides the public `Catalog` facade, database connector abstractions, Pydantic models (including shared discovery and `PrismJob` contracts), optional Redis cache management, configuration loading, metadata persistence, project manifest validation, reusable `LLMJsonClient`, and Redis async job stores.
 
 Both `import irides_core` and `import core.db_connector` are supported.
 
@@ -33,14 +33,20 @@ core/db_connector/
 │   ├── table.py
 │   ├── column.py
 │   ├── table_details.py  # TableDescription, PrimaryKey, ForeignKey, Index, Partition
-│   └── scan_job.py       # ScanJob, ScanScope, ScanStatus
+│   ├── scan_job.py       # ScanJob, ScanScope, ScanStatus
+│   └── prism_job.py      # PrismJob, PrismJobScope
+├── ai_service.py         # LLMJsonClient + AIDocumentationService (LiteLLM)
+├── catalog.py            # Public Catalog facade and iter_describe orchestration
+├── discovery_models.py   # Shared database.md / technology.md contracts & ownership helper
 ├── interface.py          # BaseConnector abstract class
 ├── manager.py            # ConnectorManager (auto-discovers BaseConnector implementations)
+├── manifest.py           # Project database manifest validator & reverse-link builder
 ├── cache_manager.py      # Redis cache (get/set with prefix + TTL)
 ├── config_service.py     # ConfigService — resolves configs & instances to connectors
-├── configurations.py     # DB configuration loading from environment variables
+├── configurations.py     # DB & runtime configuration loading from YAML/JSON/.env
 ├── storage.py            # Metadata persistence (BaseMetadataStore + FileMetadataStore)
-└── job_store.py          # JobStore — Redis Stream queue + job metadata & result storage
+├── job_store.py          # JobStore — Redis Stream queue + DB scan job & result storage
+└── prism_job_store.py    # PrismJobStore — Redis Stream queue + Prism repo job storage
 ```
 
 ---
@@ -112,7 +118,14 @@ Paginated list responses follow this envelope:
 Use `get_metadata_store()` (factory function) to obtain the configured store. Set `METADATA_STORE_TYPE=file` (default) or extend with future backends (`s3`, `athena`).
 
 ### `ai_service.py`
-**`AIDocumentationService`**: Non-blocking integration with LiteLLM (`LITELLM_MODEL`, default `gpt-4o-mini`). Generates high-level domain summaries and column descriptions. When requested, generated docs are attached to `TableDescription.ai_documentation` with `ai_generation_status`; failures also include `ai_generation_error`. If `litellm` is uninstalled, API keys are missing, or network errors occur, it logs a warning and returns no documentation without throwing exceptions.
+- **`LLMJsonClient`**: Fault-tolerant LiteLLM wrapper (`LITELLM_MODEL`, default `gpt-4o-mini`) with `has_api_key()` check, retry/timeout handling, and JSON parsing. Shared by both DB documentation and `irides-prism` AI refinement.
+- **`AIDocumentationService`**: Uses `LLMJsonClient` to generate high-level domain summaries and column descriptions. When requested, generated docs are attached to `TableDescription.ai_documentation` with `ai_generation_status`; failures also include `ai_generation_error`.
+
+### `discovery_models.py`
+Shared Pydantic v2 contracts for `irides-prism` (`DatabaseOverviewDoc`, `DatabaseInstanceEntry`, `DatabaseTableEntry`, `TechnologyOverviewDoc`, `TechnologyEntry`, `DocEvidence`) and `is_irides_managed_markdown()` ownership validation (`managed_by: irides`).
+
+### `prism_job_store.py`
+Manages asynchronous `irides-prism` multi-repository discovery jobs via Redis (`{prefix}:prism:queue`, `prism-workers` consumer group, `{prefix}:prism:job:{job_id}`, `{prefix}:prism:results:{job_id}`, and `{prefix}:prism:jobs`).
 
 ### `configurations.py`
 Reads database connection parameters from environment variables. `DB_TARGETS` supports any number of named targets for any connector.
@@ -174,10 +187,14 @@ Copy `.env.example` to `.env` and configure as needed.
 | `DB_TARGETS` | *(none)* | Comma-separated list of named DB targets |
 | `STORAGE_METADATA_DIR` | `storage/metadata` | Metadata JSON output directory |
 | `STORAGE_EXPORT_DIR` | `storage/exports` | Directory for generated Markdown and OKF exports |
+| `STORAGE_PRISM_DIR` | `storage/prism` | Default vault output directory for Prism worker |
 | `METADATA_STORE_TYPE` | `file` | Metadata store backend (`file`; `s3`/`athena` planned) |
 | `LITELLM_MODEL` | `gpt-4o-mini` | LiteLLM model for AI documentation |
 | `LITELLM_API_KEY` | *(none)* | Optional provider API key override |
 | `LITELLM_API_BASE` | *(none)* | Optional custom LiteLLM API base URL |
+| `GITHUB_TOKEN` | *(none)* | GitHub token for private clones and PR creation |
+| `GITLAB_TOKEN` | *(none)* | GitLab token for private clones and MR creation |
+| `IRIDES_GIT_TOKEN` | *(none)* | Generic fallback Git token for Prism |
 
 DB activation vars — see [root README](../README.md#db-configuration--activation).
 

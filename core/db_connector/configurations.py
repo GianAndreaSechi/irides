@@ -28,6 +28,7 @@ SUPPORTED_ENV_KEYS = frozenset(
         "METADATA_STORE_TYPE",
         "STORAGE_METADATA_DIR",
         "STORAGE_EXPORT_DIR",
+        "STORAGE_PRISM_DIR",
         "REDIS_HOST",
         "REDIS_PORT",
         "REDIS_DB",

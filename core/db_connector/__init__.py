@@ -41,10 +41,13 @@ from .models import (
     Instance,
     Partition,
     PrimaryKey,
+    PrismJob,
+    PrismJobScope,
     Schema,
     Table,
     TableDescription,
 )
+from .prism_job_store import PrismJobStore
 from .storage import (
     AmbiguousMetadataError,
     BaseMetadataStore,
@@ -88,6 +91,9 @@ __all__ = [
     "NullCacheManager",
     "Partition",
     "PrimaryKey",
+    "PrismJob",
+    "PrismJobScope",
+    "PrismJobStore",
     "ProjectManifest",
     "Schema",
     "Table",

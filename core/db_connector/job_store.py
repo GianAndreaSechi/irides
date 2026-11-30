@@ -41,7 +41,7 @@ class JobStore:
         host: str = "localhost",
         port: int = 6379,
         db: int = 0,
-        prefix: str = "multi-db-connector",
+        prefix: str = "irides",
         socket_connect_timeout: float = 2.0,
     ):
         self.prefix = prefix

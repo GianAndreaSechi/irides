@@ -30,7 +30,7 @@ class CacheManager:
         self.project_prefix = (
             project_prefix
             if project_prefix is not None
-            else os.getenv("CACHE_KEY_PREFIX", "multi-db-connector")
+            else os.getenv("CACHE_KEY_PREFIX", "irides")
         )
         if not self.enabled:
             return
