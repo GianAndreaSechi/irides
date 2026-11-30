@@ -68,3 +68,15 @@ class PrismScanRequest(BaseModel):
         default=False,
         description="Open Pull/Merge Request as draft.",
     )
+    save_metadata: bool = Field(
+        default=True,
+        description="Persist canonical Prism JSON metadata under STORAGE_METADATA_DIR.",
+    )
+    export_markdown: bool = Field(
+        default=True,
+        description="Export Markdown documents under STORAGE_EXPORT_DIR/markdown/prism.",
+    )
+    export_okf: bool = Field(
+        default=True,
+        description="Export OKF v0.2 catalog concepts and update index.md.",
+    )
