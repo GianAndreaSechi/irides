@@ -16,6 +16,8 @@ services:
       CACHE_KEY_PREFIX: irides
       SCAN_RESULTS_TTL_SECONDS: 604800
       WORKER_STREAM_BLOCK_MS: 5000
+      STORAGE_METADATA_DIR: /app/storage/metadata
+      STORAGE_EXPORT_DIR: /app/storage/exports
       STORAGE_PRISM_DIR: /app/storage/prism
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       GITLAB_TOKEN: ${GITLAB_TOKEN:-}

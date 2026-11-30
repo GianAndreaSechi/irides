@@ -63,6 +63,9 @@ class PrismExecutorService:
                     branch=scope.branch,
                     pr_title=scope.pr_title,
                     pr_draft=scope.pr_draft,
+                    save_metadata=scope.save_metadata,
+                    export_markdown=scope.export_markdown,
+                    export_okf=scope.export_okf,
                 )
                 report = run_prism(opts)
                 self.job_store.append_result(
