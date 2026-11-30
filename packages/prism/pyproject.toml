@@ -62,5 +62,5 @@ include = ["irides_prism*"]
 irides_prism = ["detectors/*.yaml"]
 
 [project.urls]
-"Source Code" = "https://github.com/GianAndreaSechi/irides/tree/main/prism"
+"Source Code" = "https://github.com/GianAndreaSechi/irides/tree/main/packages/prism"
 "Homepage" = "https://www.gianandreasechi.com"

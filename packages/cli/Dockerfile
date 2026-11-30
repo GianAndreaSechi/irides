@@ -9,9 +9,9 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends git openssh-client \
  && rm -rf /var/lib/apt/lists/*
 
-COPY core/ /app/core/
-COPY cli/ /app/cli/
-COPY prism/ /app/prism/
+COPY packages/core/ /app/core/
+COPY packages/cli/ /app/cli/
+COPY packages/prism/ /app/prism/
 
 # Install core (with redis extra), CLI, and Prism plugin.
 RUN pip install --no-cache-dir -r /app/core/requirements.txt \

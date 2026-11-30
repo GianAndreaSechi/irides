@@ -1,13 +1,13 @@
 version: '3.8'
 
 # Requires shared infra to be running:
-#   docker compose -f ../infra/docker-compose.infra.yml up -d
+#   docker compose -f ../../infra/docker-compose.infra.yml up -d
 
 services:
   irides-prism-worker:
     build:
-      context: ..
-      dockerfile: worker_prism/Dockerfile
+      context: ../..
+      dockerfile: services/worker_prism/Dockerfile
     environment:
       ENV: dev
       REDIS_HOST: redis
@@ -30,10 +30,10 @@ services:
     networks:
       - irides-net
     volumes:
-      - ../core:/app/core
-      - ../prism:/app/prism
-      - ../worker_prism:/app/worker_prism
-      - ../storage:/app/storage
+      - ../../packages/core:/app/core
+      - ../../packages/prism:/app/prism
+      - ../../services/worker_prism:/app/worker_prism
+      - ../../storage:/app/storage
     restart: always
 
 networks:

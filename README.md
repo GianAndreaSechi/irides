@@ -219,14 +219,14 @@ The system is split into microservices connected via Docker networks and Redis S
      └───────────────────────┘  └─────────────────────────┘
 ```
 
-- **`core/`**: Shared Python library (`irides_core` / `core.db_connector`) providing the `Catalog` facade, connector abstractions, Pydantic models (including shared discovery and `PrismJob` models), optional Redis caching, configuration loaders, multi-format export engines (Markdown & OKF), manifest validator, reusable `LLMJsonClient`, `JobStore`, and `PrismJobStore`.
-- **`cli/`**: Command-line interface (`irides`) for local introspection, metadata management, offline export regeneration, manifest validation, and extensible CLI plugins (`irides.cli_plugins`).
-- **`prism/`**: Standalone/plugin repository discovery package (`irides-prism`) generating standardized `database.md` and `technology.md` files for local folders, monorepos, and GitHub/GitLab repositories.
+- **`packages/core/`**: Shared Python library (`irides_core` / `core.db_connector`) providing the `Catalog` facade, connector abstractions, Pydantic models (including shared discovery and `PrismJob` models), optional Redis caching, configuration loaders, multi-format export engines (Markdown & OKF), manifest validator, reusable `LLMJsonClient`, `JobStore`, and `PrismJobStore`.
+- **`packages/cli/`**: Command-line interface (`irides`) for local introspection, metadata management, offline export regeneration, manifest validation, and extensible CLI plugins (`irides.cli_plugins`).
+- **`packages/prism/`**: Standalone/plugin repository discovery package (`irides-prism`) generating standardized `database.md` and `technology.md` files for local folders, monorepos, and GitHub/GitLab repositories.
+- **`services/api/`**: FastAPI web service exposing the versioned REST API, Prism async scan endpoints, Metadata API, and Web UI (`/ui`).
+- **`services/worker/`**: Async task consumer executing background database table scans, writing metadata and generating derived export artifacts.
+- **`services/worker_prism/`**: Dedicated async consumer isolated from DB credentials, executing multi-repository `irides-prism` scans (`git` + optional PRs + central vault output).
+- **`services/mcp/`**: FastMCP server exposing introspection, metadata, DB scan, and Prism discovery tools directly to AI assistants.
 - **`infra/`**: Shared Redis container and `irides-net` Docker network.
-- **`api/`**: FastAPI web service exposing the versioned REST API, Prism async scan endpoints, Metadata API, and Web UI (`/ui`).
-- **`worker/`**: Async task consumer executing background database table scans, writing metadata and generating derived export artifacts.
-- **`worker_prism/`**: Dedicated async consumer isolated from DB credentials, executing multi-repository `irides-prism` scans (`git` + optional PRs + central vault output).
-- **`mcp/`**: FastMCP server exposing introspection, metadata, DB scan, and Prism discovery tools directly to AI assistants.
 
 ---
 
@@ -563,15 +563,15 @@ Relevant environment variables:
 
 2. **Start API and Worker Services**:
    ```bash
-   docker compose -f api/docker-compose.yml up -d
-   docker compose -f worker/docker-compose.yml up -d
+   docker compose -f services/api/docker-compose.yml up -d
+   docker compose -f services/worker/docker-compose.yml up -d
    # Optional: dedicated Prism worker for async multi-repo discovery
-   docker compose -f worker_prism/docker-compose.yml up -d
+   docker compose -f services/worker_prism/docker-compose.yml up -d
    ```
 
 3. **Or Start Full MCP Pipeline**:
    ```bash
-   docker compose -f mcp/docker-compose.yml up -d
+   docker compose -f services/mcp/docker-compose.yml up -d
    ```
 
 Once the API service is running, the Web UI is available at `http://localhost:<port>/ui` and the REST API is available at `http://localhost:<port>/api/v1`.

@@ -1,13 +1,13 @@
 version: '3.8'
 
 # Requires shared infra to be running:
-#   docker compose -f ../infra/docker-compose.infra.yml up -d
+#   docker compose -f ../../infra/docker-compose.infra.yml up -d
 
 services:
   irides-api:
     build:
-      context: ..
-      dockerfile: api/Dockerfile
+      context: ../..
+      dockerfile: services/api/Dockerfile
     ports:
       - "8000:8000"
     environment:
@@ -30,9 +30,9 @@ services:
     networks:
       - irides-net
     volumes:
-      - ../api:/app/api
-      - ../core:/app/core
-      - ../storage:/app/storage
+      - ../../services/api:/app/api
+      - ../../packages/core:/app/core
+      - ../../storage:/app/storage
     restart: always
 
 networks:

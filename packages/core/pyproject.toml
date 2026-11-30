@@ -72,5 +72,5 @@ dev = [
 ]
 
 [project.urls]
-"Source Code" = "https://github.com/GianAndreaSechi/irides/tree/main/core"
+"Source Code" = "https://github.com/GianAndreaSechi/irides/tree/main/packages/core"
 "Homepage" = "https://www.gianandreasechi.com"

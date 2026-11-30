@@ -84,7 +84,7 @@ Starting MCP via Docker Compose provisions the **API**, the **MCP Server**, and 
 
 ```bash
 # 1. Start shared Redis infrastructure
-docker compose -f ../infra/docker-compose.infra.yml up -d
+docker compose -f ../../infra/docker-compose.infra.yml up -d
 
 # 2. Start API + MCP Server + Background Worker
 docker compose up -d

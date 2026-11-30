@@ -9,7 +9,7 @@ ENV PYTHONPATH=/app/mcp
 
 # Copy only the necessary components
 # Copy mcp folder content to /app/mcp
-COPY mcp /app/mcp
+COPY services/mcp /app/mcp
 
 # Install remaining dependencies for the MCP
 RUN pip install --no-cache-dir -r /app/mcp/requirements.txt

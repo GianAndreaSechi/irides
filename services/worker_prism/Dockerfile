@@ -11,9 +11,9 @@ RUN apt-get update \
  && groupadd --system irides \
  && useradd --system --gid irides --create-home irides
 
-COPY core/ /app/core/
-COPY prism/ /app/prism/
-COPY worker_prism/ /app/worker_prism/
+COPY packages/core/ /app/core/
+COPY packages/prism/ /app/prism/
+COPY services/worker_prism/ /app/worker_prism/
 
 RUN pip install --no-cache-dir -r /app/core/requirements.txt \
  && pip install --no-cache-dir -e /app/core \

@@ -8,8 +8,8 @@ WORKDIR /app
 ENV PYTHONPATH=/app
 
 # Copy only the necessary components
-COPY core /app/core
-COPY api /app/api
+COPY packages/core /app/core
+COPY services/api /app/api
 
 # Install the core package with all connector drivers and AI extras
 RUN pip install --no-cache-dir -r /app/core/requirements.txt \

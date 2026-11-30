@@ -3,8 +3,8 @@ version: '3.8'
 services:
   irides-core:
     build:
-      context: ..
-      dockerfile: core/Dockerfile
+      context: ../..
+      dockerfile: packages/core/Dockerfile
     environment:
       REDIS_HOST: redis
       REDIS_PORT: 6379
@@ -14,7 +14,7 @@ services:
     networks:
       - irides-net
     volumes:
-      - ../core:/app/core
+      - ../../packages/core:/app/core
     # The CMD from core/Dockerfile will keep the container running
     # You can then exec into it to run tests or interact with the core library
     # e.g., docker-compose exec core bash

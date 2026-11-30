@@ -1,13 +1,13 @@
 version: '3.8'
 
 # Requires shared infra to be running:
-#   docker compose -f ../infra/docker-compose.infra.yml up -d
+#   docker compose -f ../../infra/docker-compose.infra.yml up -d
 
 services:
   irides-worker:
     build:
-      context: ..
-      dockerfile: worker/Dockerfile
+      context: ../..
+      dockerfile: services/worker/Dockerfile
     environment:
       ENV: dev
       REDIS_HOST: redis
@@ -30,9 +30,9 @@ services:
     networks:
       - irides-net
     volumes:
-      - ../core:/app/core
-      - ../worker:/app/worker
-      - ../storage:/app/storage
+      - ../../packages/core:/app/core
+      - ../../services/worker:/app/worker
+      - ../../storage:/app/storage
     restart: always
 
 networks:
