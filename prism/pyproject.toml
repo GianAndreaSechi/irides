@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "irides-prism"
-version = "0.1.0"
+version = "0.2.0"
 description = "Static and AI-assisted repository scanner generating standardized database.md and technology.md overviews for Irides."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -26,7 +26,7 @@ classifiers = [
     "Topic :: Software Development :: Documentation",
 ]
 dependencies = [
-    "irides-core>=0.1.5",
+    "irides-core>=0.2.0",
     "PyYAML>=6.0",
 ]
 
@@ -48,6 +48,9 @@ all = [
 dev = [
     "pytest>=7.0.0",
 ]
+
+[project.scripts]
+irides-prism = "irides_prism.cli_standalone:main"
 
 [project.entry-points."irides.cli_plugins"]
 prism = "irides_prism.cli_plugin:register_cli"
