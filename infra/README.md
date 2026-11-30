@@ -1,6 +1,6 @@
 # Infra — Shared Infrastructure
 
-Provides the shared Redis instance and Docker network (`irides-net`) used by the **API** (introspection cache + job producer), the **DB Worker** (`worker/`), the **Prism Worker** (`worker_prism/`), and the **MCP Server**.
+Provides the shared Redis instance and Docker network (`irides-net`) used by the **API** (introspection cache + job producer), the **DB Worker** (`services/worker/`), the **Prism Worker** (`services/worker_prism/`), and the **MCP Server**.
 
 > ⚠️ Redis must be started **before** launching the API, Workers, or MCP services.
 

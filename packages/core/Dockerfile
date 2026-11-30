@@ -8,11 +8,11 @@ WORKDIR /app
 ENV PYTHONPATH=/app
 
 # Copy only the core component and its specific tests
-COPY core /app/core
+COPY packages/core /app/core
 COPY tests/core /app/tests/core
 
 # Copy the requirements file for the core component
-COPY core/requirements.txt /app/core/requirements.txt
+COPY packages/core/requirements.txt /app/core/requirements.txt
 
 # Install any needed packages specified in core/requirements.txt and irides_core editable
 RUN pip install --no-cache-dir -r /app/core/requirements.txt \

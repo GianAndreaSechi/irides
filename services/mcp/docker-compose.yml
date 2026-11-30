@@ -1,13 +1,13 @@
 version: '3.8'
 
 # Requires shared infra to be running:
-#   docker compose -f ../infra/docker-compose.infra.yml up -d
+#   docker compose -f ../../infra/docker-compose.infra.yml up -d
 
 services:
   irides-api:
     build:
-      context: ..
-      dockerfile: api/Dockerfile
+      context: ../..
+      dockerfile: services/api/Dockerfile
     ports:
       - "8000:8000"
     environment:
@@ -22,15 +22,15 @@ services:
     networks:
       - irides-net
     volumes:
-      - ../api:/app/api
-      - ../core:/app/core
-      - ../storage:/app/storage
+      - ../../services/api:/app/api
+      - ../../packages/core:/app/core
+      - ../../storage:/app/storage
     restart: always
 
   irides-mcp:
     build:
-      context: ..
-      dockerfile: mcp/Dockerfile
+      context: ../..
+      dockerfile: services/mcp/Dockerfile
     ports:
       - "8001:8000"
     environment:
@@ -41,13 +41,13 @@ services:
     networks:
       - irides-net
     volumes:
-      - ../mcp:/app/mcp
+      - ../../services/mcp:/app/mcp
     restart: always
 
   irides-worker:
     build:
-      context: ..
-      dockerfile: worker/Dockerfile
+      context: ../..
+      dockerfile: services/worker/Dockerfile
     # Supplies optional LiteLLM credentials without duplicating them in api/.env.
     env_file:
       - ../worker/.env
@@ -66,10 +66,10 @@ services:
     networks:
       - irides-net
     volumes:
-      - ../core:/app/core
-      - ../worker:/app/worker
-      - ../api:/app/api:ro
-      - ../storage:/app/storage
+      - ../../packages/core:/app/core
+      - ../../services/worker:/app/worker
+      - ../../services/api:/app/api:ro
+      - ../../storage:/app/storage
     restart: always
 
 networks:

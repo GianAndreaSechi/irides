@@ -1,27 +1,27 @@
 version: '3.8'
 
 # Requires shared infra to be running:
-#   docker compose -f ../infra/docker-compose.infra.yml up -d
+#   docker compose -f ../../infra/docker-compose.infra.yml up -d
 
 services:
-  irides-prism-worker:
+  irides-worker:
     build:
-      context: ..
-      dockerfile: worker_prism/Dockerfile
+      context: ../..
+      dockerfile: services/worker/Dockerfile
     environment:
       ENV: dev
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_DB: 0
+      REDIS_TTL_SECONDS: 86400
+      REDIS_SOCKET_CONNECT_TIMEOUT_SECONDS: 2
+      REDIS_CACHE_SOCKET_TIMEOUT_SECONDS: 2
       CACHE_KEY_PREFIX: irides
-      SCAN_RESULTS_TTL_SECONDS: 604800
+      SCAN_RESULTS_TTL_SECONDS: 604800   # 7 days
       WORKER_STREAM_BLOCK_MS: 5000
       STORAGE_METADATA_DIR: /app/storage/metadata
       STORAGE_EXPORT_DIR: /app/storage/exports
-      STORAGE_PRISM_DIR: /app/storage/prism
-      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
-      GITLAB_TOKEN: ${GITLAB_TOKEN:-}
-      IRIDES_GIT_TOKEN: ${IRIDES_GIT_TOKEN:-}
+      DB_CONFIG_FILE: /app/worker/.env
       LITELLM_MODEL: ${LITELLM_MODEL:-gpt-4o-mini}
       LITELLM_API_KEY: ${LITELLM_API_KEY:-}
       LITELLM_API_BASE: ${LITELLM_API_BASE:-}
@@ -30,10 +30,9 @@ services:
     networks:
       - irides-net
     volumes:
-      - ../core:/app/core
-      - ../prism:/app/prism
-      - ../worker_prism:/app/worker_prism
-      - ../storage:/app/storage
+      - ../../packages/core:/app/core
+      - ../../services/worker:/app/worker
+      - ../../storage:/app/storage
     restart: always
 
 networks:

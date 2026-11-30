@@ -16,9 +16,9 @@ The CLI is organized by responsibility:
 ## Local installation
 
 ```bash
-pip install -e ./core -e ./cli
+pip install -e ./packages/core -e ./packages/cli
 # With Redis cache support and Prism repository discovery plugin:
-pip install -e "./core[redis]" -e "./cli[prism]" -e ./prism
+pip install -e "./packages/core[redis]" -e "./packages/cli[prism]" -e ./packages/prism
 ```
 
 ## Quickstart & Configuration
@@ -141,11 +141,11 @@ See [prism/README.md](../prism/README.md) for details on the `managed_by: irides
 
 ## Docker
 
-The CLI reads its configuration from `cli/.env` and uses the shared Redis network. Start by copying `.env.example` as shown above and configure at least one `DB_TARGETS` entry.
+The CLI reads its configuration from `packages/cli/.env` and uses the shared Redis network. Start by copying `.env.example` as shown above and configure at least one `DB_TARGETS` entry.
 
 ```bash
 docker compose -f infra/docker-compose.infra.yml up -d
-docker compose -f cli/docker-compose.yml run --rm irides-cli configurations
-docker compose -f cli/docker-compose.yml run --rm irides-cli tables --config sales_mysql --schema public
-docker compose -f cli/docker-compose.yml run --rm irides-cli describe --config sales_mysql --schema public --table orders
+docker compose -f packages/cli/docker-compose.yml run --rm irides-cli configurations
+docker compose -f packages/cli/docker-compose.yml run --rm irides-cli tables --config sales_mysql --schema public
+docker compose -f packages/cli/docker-compose.yml run --rm irides-cli describe --config sales_mysql --schema public --table orders
 ```

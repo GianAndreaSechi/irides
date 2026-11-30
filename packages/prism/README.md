@@ -103,4 +103,4 @@ Opt out cleanly with `--no-save-metadata`, `--no-export-markdown`, or `--no-expo
 
 ## Async Platform Integration
 
-For asynchronous multi-repository scans triggered via REST API (`POST /api/v1/prism/scan`) or MCP (`enqueue_prism_scan`), see [worker_prism/README.md](../worker_prism/README.md), [api/README.md](../api/README.md), and [infra/README.md](../infra/README.md).
+For asynchronous multi-repository scans triggered via REST API (`POST /api/v1/prism/scan`) or MCP (`enqueue_prism_scan`), see [services/worker_prism/README.md](../../services/worker_prism/README.md), [services/api/README.md](../../services/api/README.md), and [infra/README.md](../../infra/README.md).

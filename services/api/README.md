@@ -146,7 +146,7 @@ Copy `.env.example` to `.env`.
 | `LITELLM_API_KEY` | *(none)* | Optional LiteLLM API key override |
 | `LITELLM_API_BASE` | *(none)* | Optional LiteLLM API base URL |
 
-DB target variables — see [root README](../README.md#db-configuration--activation).
+DB target variables — see [root README](../../README.md#db-configuration--activation).
 
 ---
 
@@ -156,7 +156,7 @@ DB target variables — see [root README](../README.md#db-configuration--activat
 
 ```bash
 # Start shared Redis first
-docker compose -f ../infra/docker-compose.infra.yml up -d
+docker compose -f ../../infra/docker-compose.infra.yml up -d
 
 # Start API
 docker compose up -d

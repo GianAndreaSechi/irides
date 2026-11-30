@@ -57,7 +57,7 @@ Copy `.env.example` to `.env`.
 | `METADATA_STORE_TYPE` | `file` | Metadata store backend (`file`; `s3`/`athena` planned) |
 
 
-DB target variables — see [root README](../README.md#db-configuration--activation).
+DB target variables — see [root README](../../README.md#db-configuration--activation).
 
 ---
 
@@ -67,7 +67,7 @@ DB target variables — see [root README](../README.md#db-configuration--activat
 
 ```bash
 # Start shared Redis first
-docker compose -f ../infra/docker-compose.infra.yml up -d
+docker compose -f ../../infra/docker-compose.infra.yml up -d
 
 # Start Worker
 docker compose up -d

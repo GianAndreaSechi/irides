@@ -1,7 +1,7 @@
 version: '3.8'
 
 # Run the shared infrastructure first when Redis caching is wanted:
-#   docker compose -f ../infra/docker-compose.infra.yml up -d
+#   docker compose -f ../../infra/docker-compose.infra.yml up -d
 #
 # Examples:
 #   docker compose run --rm irides-cli configurations
@@ -10,8 +10,8 @@ version: '3.8'
 services:
   irides-cli:
     build:
-      context: ..
-      dockerfile: cli/Dockerfile
+      context: ../..
+      dockerfile: packages/cli/Dockerfile
     environment:
       REDIS_HOST: redis
       REDIS_PORT: 6379
@@ -32,11 +32,11 @@ services:
     networks:
       - irides-net
     volumes:
-      - ../cli:/app/cli
-      - ../core:/app/core
-      - ../prism:/app/prism
-      - ../examples:/app/examples
-      - ../storage:/app/storage
+      - ../../packages/cli:/app/cli
+      - ../../packages/core:/app/core
+      - ../../packages/prism:/app/prism
+      - ../../examples:/app/examples
+      - ../../storage:/app/storage
 
 networks:
   irides-net:

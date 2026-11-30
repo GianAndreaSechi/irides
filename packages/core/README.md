@@ -9,7 +9,7 @@ Both canonical `import irides_core...` and legacy `import core.db_connector...` 
 ## Package Structure
 
 ```text
-core/
+packages/core/
 ├── irides_core/              # Canonical domain-organized package (v0.2.0)
 │   ├── ai/
 │   │   └── ai_service.py     # LLMJsonClient + AIDocumentationService (LiteLLM)
@@ -187,7 +187,7 @@ Copy `.env.example` to `.env` and configure as needed.
 | `GITLAB_TOKEN` | *(none)* | GitLab token for private clones and MR creation |
 | `IRIDES_GIT_TOKEN` | *(none)* | Generic fallback Git token for Prism |
 
-DB activation vars — see [root README](../README.md#db-configuration--activation).
+DB activation vars — see [root README](../../README.md#db-configuration--activation).
 
 ---
 
@@ -196,7 +196,7 @@ DB activation vars — see [root README](../README.md#db-configuration--activati
 The core package is installed in editable mode by the API and Worker:
 
 ```bash
-pip install -e /path/to/core
+pip install -e /path/to/packages/core
 # or via requirements.txt:
 pip install -r requirements.txt
 ```
@@ -205,8 +205,8 @@ pip install -r requirements.txt
 
 ## Adding a New Connector
 
-1. Create `core/db_connector/connectors/mydb.py` implementing `BaseConnector`.
-2. Export it from `core/db_connector/connectors/__init__.py`.
-3. Add its activation env var and config block to `core/db_connector/configurations.py`.
+1. Create `packages/core/irides_core/db/connectors/mydb.py` implementing `BaseConnector`.
+2. Export it from `packages/core/irides_core/db/connectors/__init__.py`.
+3. Add its activation env var and config block to `packages/core/irides_core/config/configurations.py`.
 
 The `ConnectorManager` automatically discovers all classes that extend `BaseConnector`.
