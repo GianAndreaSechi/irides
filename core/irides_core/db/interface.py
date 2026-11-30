@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from typing import List, Dict, Any, Optional
 from .models import Instance, Schema, Table, Column, TableDescription
-from .cache_manager import CacheManager # Import CacheManager
+from irides_core.config.cache_manager import CacheManager
 
 class BaseConnector(ABC):
     """

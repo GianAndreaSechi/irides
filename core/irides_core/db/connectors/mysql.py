@@ -3,11 +3,11 @@ import hashlib
 import mysql.connector
 import mysql.connector.pooling
 from typing import Dict, Any, List, Optional
-from core.db_connector.interface import BaseConnector
-from core.db_connector.models import Instance, Schema, Table, Column, PrimaryKey, ForeignKey, Index, TableDescription
-from core.db_connector.sql_utils import quote_identifier, validate_limit_offset
+from irides_core.db.interface import BaseConnector
+from irides_core.db.models import Instance, Schema, Table, Column, PrimaryKey, ForeignKey, Index, TableDescription
+from irides_core.db.sql_utils import quote_identifier, validate_limit_offset
 from loguru import logger
-from ..cache_manager import CacheManager
+from irides_core.config.cache_manager import CacheManager
 
 class MySQLConnector(BaseConnector):
     """

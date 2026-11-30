@@ -3,7 +3,11 @@ import json
 import os
 from typing import Any, Optional
 from loguru import logger
-import redis
+
+try:
+    import redis
+except ImportError:  # pragma: no cover
+    redis = None  # type: ignore[assignment]
 
 
 def hash_auth_context(*parts: Optional[str]) -> str:
@@ -33,6 +37,12 @@ class CacheManager:
             else os.getenv("CACHE_KEY_PREFIX", "irides")
         )
         if not self.enabled:
+            return
+        if redis is None:
+            logger.warning(
+                "CacheManager: 'redis' package is not installed; caching disabled. "
+                "Install it with: pip install 'irides-core[redis]'"
+            )
             return
         try:
             self.redis_client = redis.Redis(

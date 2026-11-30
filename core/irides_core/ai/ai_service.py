@@ -36,7 +36,7 @@ class LLMJsonClient:
     """Fault-tolerant LiteLLM client returning validated JSON dictionaries."""
 
     def __init__(self, model_name: Optional[str] = None):
-        from core.db_connector.configurations import ensure_dotenv_loaded
+        from irides_core.config.configurations import ensure_dotenv_loaded
 
         ensure_dotenv_loaded()
         self.model_name = model_name or os.getenv("LITELLM_MODEL") or "gpt-4o-mini"
@@ -47,7 +47,7 @@ class LLMJsonClient:
     @staticmethod
     def has_api_key() -> bool:
         """Return True if any LiteLLM or recognized provider API key/base is configured."""
-        from core.db_connector.configurations import ensure_dotenv_loaded
+        from irides_core.config.configurations import ensure_dotenv_loaded
 
         ensure_dotenv_loaded()
         return any(bool(os.getenv(key)) for key in _PROVIDER_KEY_ENV_VARS)

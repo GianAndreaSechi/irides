@@ -1,9 +1,9 @@
 from typing import Dict, Any, List, Optional
 from loguru import logger
 
-from core.db_connector.manager import ConnectorManager
-from core.db_connector.models import Instance
-from core.db_connector.configurations import get_db_configurations
+from irides_core.db.manager import ConnectorManager
+from irides_core.db.models import Instance
+from irides_core.config.configurations import get_db_configurations
 
 
 class ConfigService:

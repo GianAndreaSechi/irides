@@ -2,15 +2,15 @@ from pathlib import Path
 from setuptools import find_packages, setup
 
 # ``setup.py`` lives inside the ``core`` package directory.
-# Exposes both the canonical ``irides_core`` namespace and the backward-compatible
-# ``core.db_connector`` imports used across existing services.
-discovered = find_packages(
-    where=str(Path(__file__).parent), exclude=["tests*", "basic_test*", "irides_core*"]
+# Exposes the canonical domain-organized ``irides_core`` packages and the
+# backward-compatible ``core.db_connector`` shim used by legacy services.
+canonical_packages = find_packages(
+    where=str(Path(__file__).parent), include=["irides_core*"]
 )
 packages = [
     "core",
-    "irides_core",
-    *[f"core.{package}" for package in discovered],
+    "core.db_connector",
+    *canonical_packages,
 ]
 
 setup(

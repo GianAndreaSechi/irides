@@ -6,12 +6,12 @@ except ImportError:  # pragma: no cover - optional extra 'aws'
     BotoCoreError = ClientError = Exception  # type: ignore[misc,assignment]
 
 from typing import List, Dict, Any, Optional
-from core.db_connector.interface import BaseConnector
-from core.db_connector.models import Instance, Schema, Table, Column, TableDescription
-from core.db_connector.models.table_details import PrimaryKey, Partition, Index
-from core.db_connector.sql_utils import validate_limit_offset
+from irides_core.db.interface import BaseConnector
+from irides_core.db.models import Instance, Schema, Table, Column, TableDescription
+from irides_core.db.models.table_details import PrimaryKey, Partition, Index
+from irides_core.db.sql_utils import validate_limit_offset
 from loguru import logger
-from ..cache_manager import CacheManager, hash_auth_context
+from irides_core.config.cache_manager import CacheManager, hash_auth_context
 
 # DynamoDB scalar type codes → human-readable names
 _DYNAMO_TYPES: Dict[str, str] = {

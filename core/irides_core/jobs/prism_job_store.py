@@ -16,11 +16,15 @@ import os
 from typing import Any, Dict, List, Optional
 import uuid
 
-import redis
 from loguru import logger
 
-from core.db_connector.models.prism_job import PrismJob, PrismJobScope
-from core.db_connector.models.scan_job import ScanStatus
+try:
+    import redis
+except ImportError:  # pragma: no cover
+    redis = None  # type: ignore[assignment]
+
+from irides_core.jobs.models.prism_job import PrismJob, PrismJobScope
+from irides_core.jobs.models.scan_job import ScanStatus
 
 PRISM_STREAM_KEY_SUFFIX = "prism:queue"
 PRISM_JOB_KEY_SUFFIX = "prism:job"
@@ -44,6 +48,11 @@ class PrismJobStore:
         prefix: str = "irides",
         socket_connect_timeout: float = 2.0,
     ):
+        if redis is None:
+            raise ImportError(
+                "The 'redis' package is required for PrismJobStore. "
+                "Install it with: pip install 'irides-core[redis]'"
+            )
         self.prefix = prefix
         self.r = redis.Redis(
             host=host,

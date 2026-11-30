@@ -17,11 +17,15 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional, List, Dict, Any
 
-import redis
 from loguru import logger
 
-from core.db_connector.models.scan_job import ScanJob, ScanScope, ScanStatus
-from core.db_connector.exporting import ExportOptions
+try:
+    import redis
+except ImportError:  # pragma: no cover
+    redis = None  # type: ignore[assignment]
+
+from irides_core.jobs.models.scan_job import ScanJob, ScanScope, ScanStatus
+from irides_core.contracts.exporting import ExportOptions
 
 STREAM_KEY_SUFFIX = "scan:queue"
 JOB_KEY_SUFFIX = "scan:job"
@@ -44,6 +48,11 @@ class JobStore:
         prefix: str = "irides",
         socket_connect_timeout: float = 2.0,
     ):
+        if redis is None:
+            raise ImportError(
+                "The 'redis' package is required for JobStore. "
+                "Install it with: pip install 'irides-core[redis]'"
+            )
         self.prefix = prefix
         self.r = redis.Redis(
             host=host,

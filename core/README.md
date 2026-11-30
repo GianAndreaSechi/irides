@@ -1,52 +1,39 @@
-# Core (`irides_core` / `core.db_connector`)
+# Core (`irides_core` — v0.2.0)
 
-Shared Python library used by the **CLI**, **Prism**, **API**, and **Workers** (`worker` & `worker_prism`). It provides the public `Catalog` facade, database connector abstractions, Pydantic models (including shared discovery and `PrismJob` contracts), optional Redis cache management, configuration loading, metadata persistence, project manifest validation, reusable `LLMJsonClient`, and Redis async job stores.
+Shared Python library used by the **CLI**, **Prism**, **API**, and **Workers** (`worker` & `worker_prism`). As of `0.2.0`, `irides_core` is the canonical domain-organized package (`db/`, `contracts/`, `ai/`, `jobs/`, `config/`) and `redis` is an optional extra (`irides-core[redis]`).
 
-Both `import irides_core` and `import core.db_connector` are supported.
+Both canonical `import irides_core...` and legacy `import core.db_connector...` (via a backward-compatible shim) are supported.
 
 ---
 
 ## Package Structure
 
-```
-core/db_connector/
-├── connectors/           # DB-specific connector implementations
-│   ├── mysql.py
-│   ├── postgres.py
-│   ├── sqlite.py
-│   ├── duckdb.py
-│   ├── dynamodb.py
-│   ├── mongodb.py
-│   ├── athena.py
-│   ├── trino.py
-│   └── presto.py
-├── exporting/            # Multi-format artifact exporting (Markdown, OKF)
-│   ├── __init__.py
-│   ├── models.py         # ExportFormat, ExportOptions
-│   ├── preformatters.py  # essential_record deterministic view
-│   ├── markdown.py       # Markdown table renderer
-│   ├── okf.py            # Open Knowledge Format (OKF v0.2) renderer
-│   └── artifact_store.py # FileArtifactStore (atomic write, 0644, bundle index)
-├── models/               # Pydantic data models
-│   ├── instance.py
-│   ├── schema.py
-│   ├── table.py
-│   ├── column.py
-│   ├── table_details.py  # TableDescription, PrimaryKey, ForeignKey, Index, Partition
-│   ├── scan_job.py       # ScanJob, ScanScope, ScanStatus
-│   └── prism_job.py      # PrismJob, PrismJobScope
-├── ai_service.py         # LLMJsonClient + AIDocumentationService (LiteLLM)
-├── catalog.py            # Public Catalog facade and iter_describe orchestration
-├── discovery_models.py   # Shared database.md / technology.md contracts & ownership helper
-├── interface.py          # BaseConnector abstract class
-├── manager.py            # ConnectorManager (auto-discovers BaseConnector implementations)
-├── manifest.py           # Project database manifest validator & reverse-link builder
-├── cache_manager.py      # Redis cache (get/set with prefix + TTL)
-├── config_service.py     # ConfigService — resolves configs & instances to connectors
-├── configurations.py     # DB & runtime configuration loading from YAML/JSON/.env
-├── storage.py            # Metadata persistence (BaseMetadataStore + FileMetadataStore)
-├── job_store.py          # JobStore — Redis Stream queue + DB scan job & result storage
-└── prism_job_store.py    # PrismJobStore — Redis Stream queue + Prism repo job storage
+```text
+core/
+├── irides_core/              # Canonical domain-organized package (v0.2.0)
+│   ├── ai/
+│   │   └── ai_service.py     # LLMJsonClient + AIDocumentationService (LiteLLM)
+│   ├── config/
+│   │   ├── configurations.py # DB & runtime config loading (YAML/JSON/.env)
+│   │   ├── cache_manager.py  # Optional Redis cache (soft-imports redis)
+│   │   ├── config_service.py # ConfigService — resolves configs & instances
+│   │   └── storage.py        # BaseMetadataStore + FileMetadataStore
+│   ├── contracts/
+│   │   ├── discovery_models.py # Shared database.md / technology.md contracts
+│   │   ├── manifest.py       # Project manifest validator & reverse-link builder
+│   │   └── exporting/        # Markdown & OKF v0.2 artifact exporters
+│   ├── db/
+│   │   ├── connectors/       # mysql, postgres, sqlite, duckdb, dynamodb, mongodb, athena, trino
+│   │   ├── models/           # Instance, Schema, Table, Column, TableDescription
+│   │   ├── catalog.py        # Public Catalog facade and iter_describe orchestration
+│   │   ├── interface.py      # BaseConnector abstract class
+│   │   ├── manager.py        # ConnectorManager (auto-discovers BaseConnector)
+│   │   └── sql_utils.py
+│   └── jobs/
+│       ├── models/           # ScanJob, ScanScope, ScanStatus, PrismJob, PrismJobScope
+│       ├── job_store.py      # JobStore — Redis Stream queue for DB scans (requires [redis])
+│       └── prism_job_store.py# PrismJobStore — Redis Stream queue for Prism scans
+└── db_connector/             # Thin backward-compatible shim aliasing irides_core.*
 ```
 
 ---

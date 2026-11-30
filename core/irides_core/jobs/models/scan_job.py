@@ -3,7 +3,7 @@ from typing import Optional, List
 from datetime import datetime
 from pydantic import BaseModel, Field
 
-from core.db_connector.exporting import ExportOptions
+from irides_core.contracts.exporting import ExportOptions
 
 
 class ScanStatus(str, Enum):

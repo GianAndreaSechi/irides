@@ -3,7 +3,7 @@ from pathlib import Path
 import pkgutil
 from typing import Dict, Optional, Type
 from loguru import logger
-from .cache_manager import CacheManager, NullCacheManager
+from irides_core.config.cache_manager import CacheManager, NullCacheManager
 from .interface import BaseConnector
 
 _BUILTIN_CONNECTOR_MODULES = (
@@ -55,7 +55,7 @@ class ConnectorManager:
         and registers the connector classes. Connectors with missing optional
         dependencies are skipped and recorded.
         """
-        import core.db_connector.connectors as connectors_package
+        import irides_core.db.connectors as connectors_package
 
         search_paths = list(getattr(connectors_package, "__path__", []) or [])
         pkg_file = getattr(connectors_package, "__file__", None)

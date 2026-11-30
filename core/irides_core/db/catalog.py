@@ -1,16 +1,20 @@
 """Public Catalog facade and shared introspection use cases for Irides Core."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Dict, Iterable, Iterator, List, Optional, Sequence
 from loguru import logger
 
-from .ai_service import AIDocumentationService
-from .cache_manager import CacheManager, NullCacheManager
-from .config_service import ConfigService
-from .exporting import ExportFormat, ExportOptions
+from irides_core.ai.ai_service import AIDocumentationService
+from irides_core.config.cache_manager import CacheManager, NullCacheManager
+from irides_core.config.storage import BaseMetadataStore, FileMetadataStore, get_metadata_store
+from irides_core.contracts.exporting import ExportFormat, ExportOptions
 from .manager import ConnectorManager
 from .models import Instance, Schema, Table, TableDescription
-from .storage import BaseMetadataStore, FileMetadataStore, get_metadata_store
+
+if TYPE_CHECKING:
+    from irides_core.config.config_service import ConfigService
 
 
 @dataclass(frozen=True)
@@ -59,6 +63,8 @@ class Catalog:
         cache: Optional[CacheManager] = None,
     ):
         if config_service is None:
+            from irides_core.config.config_service import ConfigService
+
             cache_mgr = cache if cache is not None else NullCacheManager()
             manager = ConnectorManager(cache_mgr)
             config_service = ConfigService(manager, config_file=config_file)
@@ -73,6 +79,8 @@ class Catalog:
         cache: Optional[CacheManager] = None,
         metadata_store: Optional[BaseMetadataStore] = None,
     ) -> "Catalog":
+        from irides_core.config.config_service import ConfigService
+
         cache_mgr = cache if cache is not None else NullCacheManager()
         manager = ConnectorManager(cache_mgr)
         config_service = ConfigService(manager, config_file=config_file)

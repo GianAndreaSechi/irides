@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Union
 
 import yaml
 from pydantic import BaseModel, Field
 
 from .exporting.artifact_store import extract_frontmatter
-from .storage import BaseMetadataStore, FileMetadataStore, get_metadata_store
+
+if TYPE_CHECKING:
+    from irides_core.config.storage import BaseMetadataStore
 
 
 class ManifestEvidence(BaseModel):
@@ -136,6 +138,8 @@ def _match_resource_in_store(
 
 
 def _collect_all_docs(store: BaseMetadataStore) -> List[Dict[str, Any]]:
+    from irides_core.config.storage import FileMetadataStore
+
     if isinstance(store, FileMetadataStore):
         return list(store.iter_all_metadata())
     docs: List[Dict[str, Any]] = []
@@ -154,6 +158,8 @@ def validate_project_manifest(
     require_owner: bool = False,
 ) -> ManifestValidationResult:
     """Validate a project manifest against the stored metadata catalog."""
+    from irides_core.config.storage import get_metadata_store
+
     manifest = (
         manifest_or_path
         if isinstance(manifest_or_path, ProjectManifest)
@@ -225,6 +231,8 @@ def build_reverse_links(
     Build a reverse index mapping catalog `metadata_key` (or `resource_id` if unresolved)
     to the list of projects that declare or show usage of that resource.
     """
+    from irides_core.config.storage import get_metadata_store
+
     metadata_store = store or get_metadata_store()
     all_docs = _collect_all_docs(metadata_store)
     reverse_map: Dict[str, List[Dict[str, Any]]] = {}
