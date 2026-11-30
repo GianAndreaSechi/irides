@@ -4,10 +4,22 @@ import sys
 import types
 from unittest.mock import AsyncMock, patch
 
-from fastmcp import FastMCP
-
 from irides_mcp.models.requests.prism_scan_request import PrismScanRequest
 from irides_mcp.models.responses.generic_response import GenericResponse, ToonResponse
+
+
+class _FakeMCP:
+    """Minimal stand-in capturing tools registered via `@mcp.tool()`."""
+
+    def __init__(self) -> None:
+        self.tools = {}
+
+    def tool(self):
+        def _decorator(fn):
+            self.tools[fn.__name__] = fn
+            return fn
+
+        return _decorator
 
 
 def _ensure_toons_module():
@@ -22,15 +34,15 @@ def test_mcp_prism_tools_enqueue_get_and_list():
     _ensure_toons_module()
     from irides_mcp.tools.prism_tools import register_tools
 
-    mcp = FastMCP("test")
+    mcp = _FakeMCP()
     register_tools(mcp)
-    tools = mcp._tool_manager._tools
+    tools = mcp.tools
 
     assert {"enqueue_prism_scan", "get_prism_job", "list_prism_jobs"} <= set(tools.keys())
 
-    enqueue_fn = tools["enqueue_prism_scan"].fn
-    get_fn = tools["get_prism_job"].fn
-    list_fn = tools["list_prism_jobs"].fn
+    enqueue_fn = tools["enqueue_prism_scan"]
+    get_fn = tools["get_prism_job"]
+    list_fn = tools["list_prism_jobs"]
 
     with patch("irides_mcp.tools.prism_tools.api_client") as mock_client:
         mock_client.post = AsyncMock(return_value={"data": {"job_id": "pj-1", "status": "pending"}})
