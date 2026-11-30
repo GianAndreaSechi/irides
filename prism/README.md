@@ -29,7 +29,24 @@ pip install "irides-prism[sql,ai,git]"
 pip install "irides-cli[prism]"
 ```
 
-## CLI Usage
+## Python Library Usage (Standalone)
+
+You can use `irides-prism` directly from Python without starting Redis, the API, or `irides-cli`:
+
+```python
+from irides_prism import PrismOptions, run_prism
+
+report = run_prism(
+    PrismOptions(
+        paths=["./my-monorepo"],
+        mode="monorepo",
+        output_dir="./irides/prism",
+    )
+)
+print(report.ok, [t.project for t in report.targets])
+```
+
+## CLI Usage (`irides prism`)
 
 ```bash
 # Scan current folder or multiple non-Git folders
@@ -46,4 +63,19 @@ irides prism ./my-repo --use-ai
 
 # Clone/update a Git repo and open or update a GitHub/GitLab PR
 irides prism https://github.com/org/repo.git --open-pr --base-branch main
+
+# Aggregate multiple repos into a shared central vault alongside `irides describe` (`STORAGE_EXPORT_DIR=./irides/database`)
+irides prism https://github.com/org/service-a.git --output-dir ./irides/prism
 ```
+
+## Central Vault Layout (`--output-dir`)
+
+When `--output-dir` is set, outputs are always nested by project so multiple runs never overwrite each other:
+- Single project: `<output_dir>/<project>/database.md` and `technology.md`
+- Monorepo subproject: `<output_dir>/<repo>/<subproject>/database.md` and `technology.md`
+
+When combined with `--open-pr`, files are written inside the repository for the Pull Request **and** mirrored into `--output-dir`.
+
+## Async Platform Integration
+
+For asynchronous multi-repository scans triggered via REST API (`POST /api/v1/prism/scan`) or MCP (`enqueue_prism_scan`), see [worker_prism/README.md](../worker_prism/README.md), [api/README.md](../api/README.md), and [infra/README.md](../infra/README.md).

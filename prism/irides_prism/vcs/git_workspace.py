@@ -18,6 +18,20 @@ def is_git_url(target: str) -> bool:
     return stripped.startswith(("https://", "http://", "ssh://", "git@"))
 
 
+def _repo_dir_name_from_url(url: str) -> str:
+    """Extract a safe directory name from a Git remote HTTPS/SSH URL."""
+    cleaned = url.strip().rstrip("/")
+    if ":" in cleaned and "://" not in cleaned:
+        path_part = cleaned.split(":", 1)[1]
+    else:
+        path_part = urlparse(cleaned).path
+    name = path_part.rsplit("/", 1)[-1]
+    if name.endswith(".git"):
+        name = name[:-4]
+    sanitized = re.sub(r"[^A-Za-z0-9._\-]", "_", name).strip("._-")
+    return sanitized or "repo"
+
+
 def is_git_repo(path: Path) -> bool:
     """Return True if `path` resides inside a Git working tree."""
     try:
@@ -90,7 +104,8 @@ class GitWorkspace:
     def __enter__(self) -> "GitWorkspace":
         if self.is_remote:
             self._temp_dir = tempfile.TemporaryDirectory(prefix="irides_prism_")
-            clone_dir = Path(self._temp_dir.name) / "repo"
+            repo_name = _repo_dir_name_from_url(self.target)
+            clone_dir = Path(self._temp_dir.name) / repo_name
             _run_git(["clone", "--depth", "1", self.target, str(clone_dir)], auth_url=self.target)
             self.repo_root = clone_dir.resolve()
             self.remote_url = self.target
