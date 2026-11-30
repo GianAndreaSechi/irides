@@ -396,7 +396,7 @@ class FileMetadataStore(BaseMetadataStore):
             [
                 d
                 for d in self.base_dir.iterdir()
-                if d.is_dir() and d.name != "exports"
+                if d.is_dir() and d.name not in {"exports", "prism"}
             ],
             key=lambda p: p.name,
         )
@@ -608,6 +608,124 @@ class FileMetadataStore(BaseMetadataStore):
                             pass
         return list(by_key.values())
 
+    _PRISM_SYSTEM_KEYS = frozenset(
+        {
+            "metadata_key",
+            "artifact_kind",
+            "project_key",
+            "doc_type",
+            "managed_by",
+            "generated_by",
+            "schema_version",
+            "project",
+            "repository",
+            "project_path",
+            "mode",
+            "summary",
+            "instances",
+            "tables",
+            "technologies",
+            "updated_at",
+        }
+    )
+
+    _PRISM_CONTENT_KEYS = (
+        "managed_by",
+        "generated_by",
+        "doc_type",
+        "schema_version",
+        "project",
+        "repository",
+        "project_path",
+        "mode",
+        "summary",
+        "instances",
+        "tables",
+        "technologies",
+    )
+
+    def _get_prism_file_path(self, project_key: str, doc_type: str) -> Path:
+        raw_segments = [seg for seg in str(project_key).split("/") if seg and seg != "."]
+        if not raw_segments:
+            raise ValueError("Prism project_key must contain at least one valid path segment.")
+        safe_segments = [self._sanitize(seg) for seg in raw_segments]
+        safe_doc = self._sanitize(doc_type)
+        candidate = self.base_dir / "prism" / Path(*safe_segments) / f"{safe_doc}.json"
+        return self._ensure_confined(candidate)
+
+    def get_prism_metadata(
+        self, project_key: str, doc_type: str
+    ) -> Optional[Dict[str, Any]]:
+        """Retrieve stored canonical JSON metadata for a Prism project document."""
+        file_path = self._get_prism_file_path(project_key, doc_type)
+        if not file_path.exists():
+            return None
+        return self._read_json_file(file_path)
+
+    def save_prism_metadata(
+        self,
+        project_key: str,
+        doc_type: str,
+        document: Dict[str, Any],
+        *,
+        only_if_changed: bool = False,
+        export_options: Optional[ExportOptions] = None,
+        save_metadata: bool = True,
+        rebuild_index: bool = True,
+    ) -> Dict[str, Any]:
+        """Save canonical JSON metadata for a Prism project doc and export Markdown/OKF."""
+        options = export_options or ExportOptions()
+        file_path = self._get_prism_file_path(project_key, doc_type)
+        existing_data = self.get_prism_metadata(project_key, doc_type) or {}
+
+        if only_if_changed and existing_data:
+            unchanged = all(
+                existing_data.get(k) == document.get(k)
+                for k in self._PRISM_CONTENT_KEYS
+                if k in existing_data or k in document
+            )
+            if unchanged:
+                self.artifact_store.export(
+                    existing_data, options, rebuild_index=rebuild_index
+                )
+                return {**existing_data, "_unchanged": True}
+
+        custom_fields = {
+            k: v
+            for k, v in existing_data.items()
+            if k not in self._PRISM_SYSTEM_KEYS
+        }
+        record: Dict[str, Any] = {
+            **custom_fields,
+            **{k: v for k, v in document.items() if k not in {"metadata_key", "artifact_kind", "project_key", "updated_at"}},
+            "metadata_key": f"prism::{project_key}::{doc_type}",
+            "artifact_kind": "prism",
+            "project_key": project_key,
+            "doc_type": doc_type,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+
+        if save_metadata:
+            self._atomic_write_json(file_path, record)
+            logger.info(
+                f"FileMetadataStore: Saved prism metadata for {project_key}/{doc_type} -> {file_path}"
+            )
+
+        self.artifact_store.export(record, options, rebuild_index=rebuild_index)
+        return record
+
+    def iter_all_prism_metadata(self) -> List[Dict[str, Any]]:
+        """Return all stored Prism metadata records."""
+        prism_root = self.base_dir / "prism"
+        if not prism_root.is_dir():
+            return []
+        records: List[Dict[str, Any]] = []
+        for json_file in sorted(prism_root.rglob("*.json")):
+            record = self._read_json_file(json_file)
+            if record is not None:
+                records.append(record)
+        return records
+
     def export_all(
         self,
         export_options: Optional[ExportOptions] = None,
@@ -616,6 +734,8 @@ class FileMetadataStore(BaseMetadataStore):
         """Regenerate Markdown/OKF exports from stored JSON metadata without querying databases."""
         options = export_options or ExportOptions()
         records = self.iter_all_metadata(config_name=config_name)
+        if config_name is None:
+            records = [*records, *self.iter_all_prism_metadata()]
         return self.artifact_store.export_batch(records, options)
 
 

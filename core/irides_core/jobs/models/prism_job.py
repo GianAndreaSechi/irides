@@ -27,6 +27,9 @@ class PrismJobScope(BaseModel):
     branch: str = "irides/docs-update"
     pr_title: Optional[str] = None
     pr_draft: bool = False
+    save_metadata: bool = True
+    export_markdown: bool = True
+    export_okf: bool = True
 
 
 class PrismJob(BaseModel):

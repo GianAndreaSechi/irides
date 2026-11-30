@@ -85,6 +85,7 @@ _MODULE_ALIASES = {
     "exporting.models": "irides_core.contracts.exporting.models",
     "exporting.okf": "irides_core.contracts.exporting.okf",
     "exporting.preformatters": "irides_core.contracts.exporting.preformatters",
+    "exporting.prism": "irides_core.contracts.exporting.prism",
     "manifest": "irides_core.contracts.manifest",
     "catalog": "irides_core.db.catalog",
     "connectors": "irides_core.db.connectors",

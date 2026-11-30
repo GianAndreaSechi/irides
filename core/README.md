@@ -55,13 +55,16 @@ Provides multi-format artifact exporting decoupled from raw JSON storage.
 storage/
   metadata/
     {config}/{instance}/{schema}/{table}.json
+    prism/{project}/database.json & technology.json
   exports/
     markdown/
       {config}/{instance}/{schema}/{table}.md
+      prism/{project}/database.md & technology.md
     okf/
       catalog/
-        index.md
+        index.md                                  # Unified OKF v0.2 index (DB tables + Prism projects)
         {config}/{instance}/{schema}/{table}.md
+        prism/{project}/database.md & technology.md
 ```
 
 ### `storage.py`
@@ -88,6 +91,7 @@ Key behaviours:
 - **Automatic export regeneration**: Calling `update_table_metadata` to merge human annotations automatically regenerates the corresponding Markdown and OKF documents.
 - **Custom field carry-forward**: any key not in `_SYSTEM_KEYS` (`metadata_key`, `config_name`, `instance_name`, `schema_name`, `table_name`, `updated_at`, `schema_description`, `ai_documentation`) is preserved across re-describe calls. Human-added fields such as `owner`, `tags`, and `notes` survive schema refreshes.
 - **`only_if_changed`**: when `True`, `save_table_metadata` skips the JSON write if `schema_description` is identical to the stored version, leaving `updated_at` and human annotations untouched, but exports the current state.
+- **Unified Prism Catalog Support (`save_prism_metadata`)**: `FileMetadataStore` and `FileArtifactStore` also persist canonical Prism JSON (`metadata/prism/...`) and render Markdown + OKF v0.2 exports (`exports/okf/catalog/prism/...`), indexing both DB tables and Prism project docs in the single `okf/catalog/index.md` without exposing `"prism"` in DB `list_configs()` / `list_instances()` queries. `export_all()` regenerates both DB and Prism exports offline.
 - **`ai_documentation` preservation**: if `ai_documentation=None` is passed, the existing stored AI doc is kept rather than overwritten.
 - **Protected fields**: `update_table_metadata` silently ignores `metadata_key`, `config_name`, `instance_name`, `schema_name`, `table_name`, and `updated_at` in the payload — these are always managed by the system.
 
