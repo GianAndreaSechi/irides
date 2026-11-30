@@ -5,29 +5,48 @@ from irides_prism.cli_standalone import build_standalone_parser, main as prism_m
 
 def test_standalone_cli_parser_has_no_irides_cli_dependency():
     parser = build_standalone_parser()
-    args = parser.parse_args(["./my-repo", "--mode", "monorepo", "--dry-run"])
+    args = parser.parse_args(
+        ["./my-repo", "--mode", "monorepo", "--dry-run", "--no-export-okf", "--no-save-metadata"]
+    )
     assert args.paths == ["./my-repo"]
     assert args.mode == "monorepo"
     assert args.dry_run is True
+    assert args.export_okf is False
+    assert args.save_metadata is False
+    assert args.export_markdown is True
 
 
-def test_standalone_cli_main_runs_and_enforces_unmanaged_conflict(tmp_path, capsys):
-    (tmp_path / "requirements.txt").write_text("boto3\npsycopg2-binary\n", encoding="utf-8")
+def test_standalone_cli_main_runs_and_enforces_unmanaged_conflict(
+    tmp_path, monkeypatch, capsys
+):
+    repo_dir = tmp_path / "svc_repo"
+    repo_dir.mkdir()
+    (repo_dir / "requirements.txt").write_text("boto3\npsycopg2-binary\n", encoding="utf-8")
 
-    rc_ok = prism_main([str(tmp_path)])
+    meta_dir = tmp_path / "storage" / "metadata"
+    export_dir = tmp_path / "storage" / "exports"
+    monkeypatch.setenv("STORAGE_METADATA_DIR", str(meta_dir))
+    monkeypatch.setenv("STORAGE_EXPORT_DIR", str(export_dir))
+
+    rc_ok = prism_main([str(repo_dir)])
     assert rc_ok == 0
     out_ok = json.loads(capsys.readouterr()[0])
     assert out_ok["ok"] is True
-    assert (tmp_path / "database.md").is_file()
-    assert (tmp_path / "technology.md").is_file()
+    assert (repo_dir / "database.md").is_file()
+    assert (repo_dir / "technology.md").is_file()
+    assert (meta_dir / "prism" / "svc_repo" / "database.json").is_file()
+    assert (meta_dir / "prism" / "svc_repo" / "technology.json").is_file()
+    assert (export_dir / "okf" / "catalog" / "prism" / "svc_repo" / "database.md").is_file()
+    assert (export_dir / "okf" / "catalog" / "prism" / "svc_repo" / "technology.md").is_file()
+    assert (export_dir / "okf" / "catalog" / "index.md").is_file()
 
-    (tmp_path / "database.md").write_text("# Unmanaged user notes\n", encoding="utf-8")
-    rc_conflict = prism_main([str(tmp_path)])
+    (repo_dir / "database.md").write_text("# Unmanaged user notes\n", encoding="utf-8")
+    rc_conflict = prism_main([str(repo_dir)])
     assert rc_conflict == 1
     out_conflict = json.loads(capsys.readouterr()[0])
     assert out_conflict["ok"] is False
 
-    rc_forced = prism_main([str(tmp_path), "--force"])
+    rc_forced = prism_main([str(repo_dir), "--force"])
     assert rc_forced == 0
     capsys.readouterr()
-    assert "managed_by: irides" in (tmp_path / "database.md").read_text(encoding="utf-8")
+    assert "managed_by: irides" in (repo_dir / "database.md").read_text(encoding="utf-8")
