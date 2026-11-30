@@ -109,7 +109,7 @@ class TestFileMetadataStoreGetSave:
 
     def test_creates_nested_directories(self, store, tmp_path):
         store.save_table_metadata("c", "i", "s", "t", SCHEMA_DESC)
-        expected = tmp_path / "c" / "i" / "s" / "t.json"
+        expected = tmp_path / "database" / "c" / "i" / "s" / "t.json"
         assert expected.exists()
 
 
@@ -117,8 +117,8 @@ class TestExports:
     def test_markdown_and_okf_are_generated_by_default(self, store, tmp_path):
         store.save_table_metadata("cfg", "inst", "sch", "users", SCHEMA_DESC)
 
-        markdown = tmp_path / "exports" / "markdown" / "cfg" / "inst" / "sch" / "users.md"
-        okf = tmp_path / "exports" / "okf" / "catalog" / "cfg" / "inst" / "sch" / "users.md"
+        markdown = tmp_path / "exports" / "markdown" / "database" / "cfg" / "inst" / "sch" / "users.md"
+        okf = tmp_path / "exports" / "okf" / "catalog" / "database" / "cfg" / "inst" / "sch" / "users.md"
         index = tmp_path / "exports" / "okf" / "catalog" / "index.md"
         assert markdown.exists()
         assert okf.exists()
@@ -129,7 +129,7 @@ class TestExports:
 
     def test_okf_has_required_frontmatter(self, store, tmp_path):
         store.save_table_metadata("cfg", "inst", "sch", "users", SCHEMA_DESC)
-        path = tmp_path / "exports" / "okf" / "catalog" / "cfg" / "inst" / "sch" / "users.md"
+        path = tmp_path / "exports" / "okf" / "catalog" / "database" / "cfg" / "inst" / "sch" / "users.md"
         content = path.read_text(encoding="utf-8")
         _, frontmatter_text, body = content.split("---", 2)
         frontmatter = yaml.safe_load(frontmatter_text)
@@ -175,7 +175,7 @@ class TestExports:
         )
 
         assert store.get_table_metadata("cfg", "inst", "sch", "users") is None
-        assert (tmp_path / "exports" / "markdown" / "cfg" / "inst" / "sch" / "users.md").exists()
+        assert (tmp_path / "exports" / "markdown" / "database" / "cfg" / "inst" / "sch" / "users.md").exists()
 
     def test_preformatter_is_enabled_by_default(self, store, tmp_path):
         schema = {
@@ -187,8 +187,8 @@ class TestExports:
             ],
         }
         store.save_table_metadata("cfg", "inst", "sch", "users", schema)
-        markdown_path = tmp_path / "exports" / "markdown" / "cfg" / "inst" / "sch" / "users.md"
-        okf_path = tmp_path / "exports" / "okf" / "catalog" / "cfg" / "inst" / "sch" / "users.md"
+        markdown_path = tmp_path / "exports" / "markdown" / "database" / "cfg" / "inst" / "sch" / "users.md"
+        okf_path = tmp_path / "exports" / "okf" / "catalog" / "database" / "cfg" / "inst" / "sch" / "users.md"
         markdown = markdown_path.read_text(encoding="utf-8")
         okf = okf_path.read_text(encoding="utf-8")
 
@@ -211,7 +211,7 @@ class TestExports:
             schema,
             export_options=ExportOptions(preformat=False),
         )
-        path = tmp_path / "exports" / "markdown" / "cfg" / "inst" / "sch" / "users.md"
+        path = tmp_path / "exports" / "markdown" / "database" / "cfg" / "inst" / "sch" / "users.md"
 
         assert "idx_users" in path.read_text(encoding="utf-8")
 
@@ -228,7 +228,7 @@ class TestExports:
             schema,
             export_options=ExportOptions(preformat=False),
         )
-        path = tmp_path / "exports" / "markdown" / "cfg" / "inst" / "sch" / "users.md"
+        path = tmp_path / "exports" / "markdown" / "database" / "cfg" / "inst" / "sch" / "users.md"
         md = path.read_text(encoding="utf-8")
         assert "| Name | Type | Nullable | Default | Description |" in md
         assert "'active'" in md
@@ -241,8 +241,8 @@ class TestExports:
             "users",
             {"notes": "Critical operational note", "data_classification": "confidential"},
         )
-        md_path = tmp_path / "exports" / "markdown" / "cfg" / "inst" / "sch" / "users.md"
-        okf_path = tmp_path / "exports" / "okf" / "catalog" / "cfg" / "inst" / "sch" / "users.md"
+        md_path = tmp_path / "exports" / "markdown" / "database" / "cfg" / "inst" / "sch" / "users.md"
+        okf_path = tmp_path / "exports" / "okf" / "catalog" / "database" / "cfg" / "inst" / "sch" / "users.md"
         assert "Critical operational note" in md_path.read_text(encoding="utf-8")
         assert "confidential" in md_path.read_text(encoding="utf-8")
         assert "Critical operational note" in okf_path.read_text(encoding="utf-8")
@@ -267,7 +267,7 @@ class TestExports:
             ],
         }
         store.save_table_metadata("cfg", "inst", "sch", "users", schema)
-        md = (tmp_path / "exports" / "markdown" / "cfg" / "inst" / "sch" / "users.md").read_text(encoding="utf-8")
+        md = (tmp_path / "exports" / "markdown" / "database" / "cfg" / "inst" / "sch" / "users.md").read_text(encoding="utf-8")
         assert "gsi_email" in md
         assert "(GSI)" in md
 
@@ -501,7 +501,7 @@ class TestUpdateTableMetadata:
     def test_regenerates_default_exports(self, store, tmp_path):
         store.save_table_metadata("cfg", "host_a", "db1", "users", SCHEMA_DESC)
         store.update_table_metadata("host_a", "db1", "users", {"owner": "team-a"})
-        path = tmp_path / "exports" / "okf" / "catalog" / "cfg" / "host_a" / "db1" / "users.md"
+        path = tmp_path / "exports" / "okf" / "catalog" / "database" / "cfg" / "host_a" / "db1" / "users.md"
 
         assert "owner: team-a" in path.read_text(encoding="utf-8")
 

@@ -27,6 +27,9 @@ def print_json(data: Any) -> None:
 
 
 def run(args: Any) -> Any:
+    plugin_handlers = getattr(args, "_plugin_handlers", None) or {}
+    if args.command in plugin_handlers:
+        return plugin_handlers[args.command](args)
     if args.command == "init":
         return InitController().execute(fmt=args.format, force=args.force)
     if args.command == "config":
@@ -78,7 +81,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         if result is None:
             raise ValueError("No metadata found.")
         print_json(result)
-        if getattr(result, "valid", True) is False:
+        if getattr(result, "valid", True) is False or getattr(result, "ok", True) is False:
             return 1
         return 0
     except (ConnectionError, ValueError, FileNotFoundError, json.JSONDecodeError) as error:

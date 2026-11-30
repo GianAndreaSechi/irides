@@ -16,7 +16,7 @@ You can use `irides` locally from the CLI or Python without starting Redis, Dock
 pip install -e ./core -e ./cli
 ```
 
-*(Optional extras for external engines: `pip install -e "./core[postgres,mysql,duckdb,mongo,aws,trino,ai]"`)*
+*(Optional extras for external engines, AI, and Redis: `pip install -e "./core[postgres,mysql,duckdb,mongo,aws,trino,ai,redis]"`)*
 
 ### 2. Create and Introspect a Local SQLite Database
 
@@ -110,7 +110,55 @@ for item in outcomes:
 
 ---
 
-## Linking Repositories to the Catalog (`database.md`)
+## Repository Discovery (`irides-prism`) & Central Vault
+
+In addition to live database introspection (`describe` / `scan`), **`irides-prism`** scans local directories, monorepos, or Git repositories to generate standardized, at-a-glance overview documents:
+
+- **`database.md`**: Database engines, instances, sanitized hosts, and involved tables (`read` / `write` / `ddl`) extracted from SQL/dbt, ORM models, migrations, `docker-compose`, Terraform, `.env.example`, and `irides.yaml`.
+- **`technology.md`**: Prominent technologies and platforms (AWS S3, Databricks, Spark, Delta Lake, dbt, Airflow, Kafka, Redis, Docker, Terraform, FastAPI, etc.) grouped by category.
+
+### Key Modes & Ownership Policy
+
+- **Zero-AI Static Baseline (default)**: Runs deterministically without any LLM API key.
+- **Optional 2-Stage AI Refinement (`--use-ai`)**: Runs only when explicitly enabled and an API key (`LITELLM_API_KEY` or provider key) is set, falling back cleanly to static results on missing keys or errors.
+- **Managed Overwrite Policy (`managed_by: irides`)**: Every generated file carries `managed_by: irides` in its YAML frontmatter. Existing Irides-managed files are overwritten in full when content changes (`unchanged` otherwise); unmanaged pre-existing files (including case-insensitive matches such as `DATABASE.MD`) are skipped as `conflict_unmanaged` unless `--force` is passed.
+- **Git & Pull Requests (`--open-pr`)**: Works on local non-Git folders, local Git repos, or remote Git URLs, opening or updating GitHub Pull Requests (`GITHUB_TOKEN`) and GitLab Merge Requests (`GITLAB_TOKEN`) idempotently.
+
+### Shared Central Vault Layout
+
+You can aggregate both live DB exports and repository discovery outputs into a single root directory (ready for future linking/embeddings):
+
+```text
+irides/
+  metadata/                        # STORAGE_METADATA_DIR (canonical JSON under database/ & prism/)
+    database/{config}/{instance}/{schema}/{table}.json
+    prism/{project}/database.json & technology.json
+  exports/                         # STORAGE_EXPORT_DIR
+    markdown/
+      database/{config}/{instance}/{schema}/{table}.md
+      prism/{project}/database.md & technology.md
+    okf/
+      catalog/
+        index.md                   # Unified OKF v0.2 index (DB tables + Prism projects)
+        database/{config}/{instance}/{schema}/{table}.md
+        prism/{project}/database.md & technology.md
+  prism/                           # Optional --output-dir ./irides/prism (or STORAGE_PRISM_DIR)
+    {project}/database.md & technology.md
+```
+
+```bash
+# Standalone without irides-cli or Redis:
+pip install -e ./prism             # exposes `irides-prism` CLI binary
+irides-prism ./my-monorepo --mode monorepo --output-dir ./irides/prism
+
+# Or as a plugin inside the unified `irides` CLI:
+pip install -e "./cli[prism]" -e ./prism
+irides prism ./my-monorepo --mode monorepo --output-dir ./irides/prism
+```
+
+---
+
+## Linking Repositories to the Catalog (`database.md` Manifests)
 
 Projects can declare which database resources they read or write using a versioned `database.md` frontmatter (or YAML/JSON manifest) and validate it against the Irides Metadata Store:
 
@@ -148,41 +196,37 @@ The system is split into microservices connected via Docker networks and Redis S
            ▼                           ▼
     ┌─────────────┐       ┌────────────────────────────────┐
     │  MCP Server │──────►│           FastAPI               │
-    └─────────────┘ HTTP  │  REST API (/api/v1)             │
+    └─────────────┘ HTTP  │  REST API (/api/v1, /prism/*)   │
                           │  Metadata API (/api/v1/metadata)│
                           └────────┬───────────┬────────────┘
                                    │           │ read/write
-                                   ▼           ▼
-                          ┌──────────────┐  ┌──────────────────────┐
-                          │ Redis Stream │  │   Metadata Store      │
-                          │ (scan:queue) │  │ (JSON / S3 / Athena)  │
-                          └──────┬───────┘  └──────────┬───────────┘
-                                 │                     │ derived
-                                 ▼                     ▼ exports
-                          ┌─────────────┐   ┌──────────────────────┐
-                          │   Worker    │──►│   Artifact Store     │
-                          │  (Consumer) │   │  (Markdown & OKF)    │
-                          └──────┬──────┘   └──────────────────────┘
-                                 │
-                          ┌──────┴──────┐
-                                 │
-                       ┌─────────┴──────────┐
-                       │    Core Library     │
-                       └────────────────────┘
-                                 │
-           ┌─────────────────────┼──────────────────────┐
-           ▼                     ▼                      ▼
-    ┌──────────────┐   ┌──────────────────┐   ┌──────────────┐
-    │ MySQL / PG   │   │ Dynamo / Mongo   │   │ Athena/Trino │
-    └──────────────┘   └──────────────────┘   └──────────────┘
+                  ┌────────────────┴───┐       ▼
+                  ▼                    ▼  ┌──────────────────────┐
+        ┌──────────────────┐ ┌───────────┴───┐ │   Metadata Store      │
+        │ Redis Stream     │ │ Redis Stream  │ │ (JSON / S3 / Athena)  │
+        │ ({prefix}:scan)  │ │ ({prefix}:prism)└──────────┬───────────┘
+        └────────┬─────────┘ └──────┬────────┘            │ derived
+                 ▼                  ▼                     ▼ exports
+        ┌──────────────────┐ ┌──────────────────┐  ┌──────────────────────┐
+        │   Worker (DB)    │ │  Prism Worker    │  │   Artifact Store     │
+        │  (describe/OKF)  │ │ (git + prism)    │  │  (Markdown & OKF)    │
+        └────────┬─────────┘ └────────┬─────────┘  └──────────────────────┘
+                 │                    │
+                 ▼                    ▼
+     ┌───────────────────────┐  ┌─────────────────────────┐
+     │ MySQL / PG / Mongo /  │  │ Local / Monorepo / Git  │
+     │ Dynamo / Athena/Trino │  │ -> database.md / tech.md│
+     └───────────────────────┘  └─────────────────────────┘
 ```
 
-- **`core/`**: Shared Python library (`irides_core` / `core.db_connector`) providing the `Catalog` facade, connector abstractions, models, optional Redis caching, configuration loaders, multi-format export engines (Markdown & OKF), manifest validator, and Redis `JobStore`.
-- **`cli/`**: Command-line interface (`irides`) for local introspection, metadata management, offline export regeneration, and manifest validation.
-- **`infra/`**: Shared Redis container and `multi-db-net` Docker network.
-- **`api/`**: FastAPI web service exposing the versioned REST API, Metadata API, and Web UI (`/ui`).
-- **`worker/`**: Async task consumer executing background scans, writing metadata and generating derived export artifacts.
-- **`mcp/`**: FastMCP server exposing introspection, metadata, and scan tools directly to AI assistants.
+- **`core/`**: Shared Python library (`irides_core` / `core.db_connector`) providing the `Catalog` facade, connector abstractions, Pydantic models (including shared discovery and `PrismJob` models), optional Redis caching, configuration loaders, multi-format export engines (Markdown & OKF), manifest validator, reusable `LLMJsonClient`, `JobStore`, and `PrismJobStore`.
+- **`cli/`**: Command-line interface (`irides`) for local introspection, metadata management, offline export regeneration, manifest validation, and extensible CLI plugins (`irides.cli_plugins`).
+- **`prism/`**: Standalone/plugin repository discovery package (`irides-prism`) generating standardized `database.md` and `technology.md` files for local folders, monorepos, and GitHub/GitLab repositories.
+- **`infra/`**: Shared Redis container and `irides-net` Docker network.
+- **`api/`**: FastAPI web service exposing the versioned REST API, Prism async scan endpoints, Metadata API, and Web UI (`/ui`).
+- **`worker/`**: Async task consumer executing background database table scans, writing metadata and generating derived export artifacts.
+- **`worker_prism/`**: Dedicated async consumer isolated from DB credentials, executing multi-repository `irides-prism` scans (`git` + optional PRs + central vault output).
+- **`mcp/`**: FastMCP server exposing introspection, metadata, DB scan, and Prism discovery tools directly to AI assistants.
 
 ---
 
@@ -200,9 +244,12 @@ All API endpoints are served under the `/api/v1` prefix.
 | `POST` | `/api/v1/schemas` | `config_name?`, `instance_name?` | List databases/schemas |
 | `POST` | `/api/v1/tables` | `config_name?`, `instance_name?`, `schema_name?`, `limit?`, `offset?` | List tables |
 | `POST` | `/api/v1/describe` | `config_name?`, `instance_name?`, `schema_name?`, `table_name?`, `generate_ai_docs?`, `save_metadata?`, `only_if_changed?`, `export_options?` | Describe table structure and optional AI documentation |
-| `POST` | `/api/v1/scan` | `config_name?`, `instance_name?`, `schema_name?`, `generate_ai_docs?`, `save_metadata?`, `only_if_changed?`, `export_options?` | Enqueue async scan job — returns `job_id` (HTTP 202) |
-| `GET` | `/api/v1/scan/{job_id}` | `include_results?` | Get scan job status and optional results |
-| `GET` | `/api/v1/scans` | `limit?` | List recent scan jobs (newest first) |
+| `POST` | `/api/v1/scan` | `config_name?`, `instance_name?`, `schema_name?`, `generate_ai_docs?`, `save_metadata?`, `only_if_changed?`, `export_options?` | Enqueue async DB scan job — returns `job_id` (HTTP 202) |
+| `GET` | `/api/v1/scan/{job_id}` | `include_results?` | Get DB scan job status and optional results |
+| `GET` | `/api/v1/scans` | `limit?` | List recent DB scan jobs (newest first) |
+| `POST` | `/api/v1/prism/scan` | `paths`, `mode?`, `output_dir?`, `only?`, `use_ai?`, `force?`, `dry_run?`, `open_pr?`, ... | Enqueue async `irides-prism` repo discovery job (HTTP 202) |
+| `GET` | `/api/v1/prism/scan/{job_id}` | `include_results?` | Get Prism scan job status and optional results |
+| `GET` | `/api/v1/prism/scans` | `limit?` | List recent Prism scan jobs (newest first) |
 
 Scope fields are all optional — omitting any field expands the operation to all available values at that level. Send header `no-cache: true` to bypass the Redis introspection cache.
 
@@ -219,14 +266,17 @@ Files are organized under `STORAGE_METADATA_DIR` and `STORAGE_EXPORT_DIR`:
 ```text
 storage/
   metadata/
-    {config}/{instance}/{schema}/{table}.json
+    database/{config}/{instance}/{schema}/{table}.json
+    prism/{project}/{database|technology}.json
   exports/
     markdown/
-      {config}/{instance}/{schema}/{table}.md
+      database/{config}/{instance}/{schema}/{table}.md
+      prism/{project}/{database|technology}.md
     okf/
       catalog/
         index.md
-        {config}/{instance}/{schema}/{table}.md
+        database/{config}/{instance}/{schema}/{table}.md
+        prism/{project}/{database|technology}.md
 ```
 
 ---
@@ -515,6 +565,8 @@ Relevant environment variables:
    ```bash
    docker compose -f api/docker-compose.yml up -d
    docker compose -f worker/docker-compose.yml up -d
+   # Optional: dedicated Prism worker for async multi-repo discovery
+   docker compose -f worker_prism/docker-compose.yml up -d
    ```
 
 3. **Or Start Full MCP Pipeline**:
@@ -582,3 +634,5 @@ for outcome in outcomes:
   - [x] Web UI for metadata browsing and editing (`/ui`) with dark/light themes
   - [x] `only_if_changed` flag on describe/scan to avoid overwriting unchanged schemas
   - [x] Custom field preservation across re-describes
+  - [x] `irides-prism` repository discovery (`database.md` + `technology.md`), Git/PR automation, dedicated `worker_prism`, API & MCP integration
+  - [x] Extensible `irides-cli` plugin discovery (`irides.cli_plugins` entry points)

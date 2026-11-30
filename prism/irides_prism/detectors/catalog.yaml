@@ -1,0 +1,371 @@
+technologies:
+  # --- Cloud & Storage ---
+  - canonical_id: aws-s3
+    name: AWS S3
+    category: Cloud & Storage
+    purpose: Object storage and data lake files
+    packages: [boto3, botocore, s3fs, "@aws-sdk/client-s3", aws-sdk]
+    uri_prefixes: ["s3://", "s3a://", "s3n://"]
+    terraform_prefixes: ["aws_s3_"]
+    imports: ["boto3", "s3fs", "@aws-sdk/client-s3"]
+
+  - canonical_id: aws-glue
+    name: AWS Glue
+    category: Cloud & Storage
+    purpose: Serverless ETL and Data Catalog
+    packages: [aws-glue-libs]
+    terraform_prefixes: ["aws_glue_"]
+    imports: ["awsglue"]
+
+  - canonical_id: aws-lambda
+    name: AWS Lambda
+    category: Cloud & Storage
+    purpose: Serverless compute functions
+    terraform_prefixes: ["aws_lambda_"]
+    files: ["template.yaml", "serverless.yml"]
+
+  - canonical_id: aws-sqs
+    name: AWS SQS
+    category: Messaging & Streaming
+    purpose: Managed message queuing
+    terraform_prefixes: ["aws_sqs_"]
+    packages: ["@aws-sdk/client-sqs"]
+
+  - canonical_id: aws-sns
+    name: AWS SNS
+    category: Messaging & Streaming
+    purpose: Pub/sub notification service
+    terraform_prefixes: ["aws_sns_"]
+    packages: ["@aws-sdk/client-sns"]
+
+  - canonical_id: gcp-gcs
+    name: Google Cloud Storage
+    category: Cloud & Storage
+    purpose: GCP object storage
+    packages: [google-cloud-storage, gcsfs, "@google-cloud/storage"]
+    uri_prefixes: ["gs://"]
+    terraform_prefixes: ["google_storage_"]
+
+  - canonical_id: gcp-bigquery
+    name: Google BigQuery
+    category: Data & Analytics
+    purpose: Cloud serverless data warehouse
+    packages: [google-cloud-bigquery, "@google-cloud/bigquery", dbt-bigquery]
+    terraform_prefixes: ["google_bigquery_"]
+
+  - canonical_id: azure-storage
+    name: Azure Blob / ADLS
+    category: Cloud & Storage
+    purpose: Azure object and data lake storage
+    packages: [azure-storage-blob, adlfs, "@azure/storage-blob"]
+    uri_prefixes: ["abfss://", "abfs://", "wasbs://"]
+    terraform_prefixes: ["azurerm_storage_"]
+
+  # --- Data & Analytics ---
+  - canonical_id: databricks
+    name: Databricks
+    category: Data & Analytics
+    purpose: Lakehouse analytics, jobs, and SQL platform
+    packages: [databricks-sdk, databricks-sql-connector, databricks-connect, dbx]
+    files: ["databricks.yml", "databricks.yaml", ".databrickscfg"]
+    terraform_prefixes: ["databricks_"]
+    uri_prefixes: ["dbfs:/"]
+    imports: ["databricks.sdk", "databricks.sql", "dbutils"]
+
+  - canonical_id: apache-spark
+    name: Apache Spark
+    category: Data & Analytics
+    purpose: Distributed data processing engine
+    packages: [pyspark, pyspark-stubs, findspark]
+    imports: ["pyspark"]
+
+  - canonical_id: delta-lake
+    name: Delta Lake
+    category: Data & Analytics
+    purpose: ACID storage layer for data lakes
+    packages: [delta-spark, deltalake]
+    imports: ["delta", "deltalake"]
+
+  - canonical_id: dbt
+    name: dbt
+    category: Data & Analytics
+    purpose: SQL-first data transformations and modeling
+    packages: [dbt-core, dbt-postgres, dbt-snowflake, dbt-bigquery, dbt-databricks, dbt-duckdb]
+    files: ["dbt_project.yml", "profiles.yml"]
+
+  - canonical_id: apache-airflow
+    name: Apache Airflow
+    category: Data & Analytics
+    purpose: Workflow orchestration and DAG scheduling
+    packages: [apache-airflow, airflow]
+    docker_images: ["apache/airflow"]
+    imports: ["airflow"]
+
+  - canonical_id: snowflake
+    name: Snowflake
+    category: Data & Analytics
+    purpose: Cloud data warehouse
+    packages: [snowflake-connector-python, snowflake-snowpark-python, snowflake-sdk, dbt-snowflake]
+    terraform_prefixes: ["snowflake_"]
+    uri_prefixes: ["snowflake://"]
+
+  - canonical_id: apache-iceberg
+    name: Apache Iceberg
+    category: Data & Analytics
+    purpose: Open table format for analytic datasets
+    packages: [pyiceberg]
+    imports: ["pyiceberg"]
+
+  - canonical_id: apache-flink
+    name: Apache Flink
+    category: Data & Analytics
+    purpose: Stateful stream processing
+    packages: [apache-flink]
+    docker_images: ["flink"]
+    imports: ["pyflink"]
+
+  - canonical_id: polars
+    name: Polars
+    category: Data & Analytics
+    purpose: Fast in-memory DataFrame engine
+    packages: [polars]
+    imports: ["polars"]
+
+  - canonical_id: pandas
+    name: Pandas
+    category: Data & Analytics
+    purpose: Tabular data analysis library
+    packages: [pandas]
+    imports: ["pandas"]
+
+  - canonical_id: duckdb
+    name: DuckDB
+    category: Data & Analytics
+    purpose: Embedded analytical SQL engine
+    packages: [duckdb, dbt-duckdb]
+    imports: ["duckdb"]
+
+  - canonical_id: trino
+    name: Trino / Presto
+    category: Data & Analytics
+    purpose: Distributed SQL query engine
+    packages: [trino, presto-python-client]
+    docker_images: ["trinodb/trino", "prestodb/presto"]
+    imports: ["trino"]
+
+  - canonical_id: aws-athena
+    name: Amazon Athena
+    category: Data & Analytics
+    purpose: Serverless interactive query service over S3
+    terraform_prefixes: ["aws_athena_"]
+    packages: [pyathena]
+
+  # --- Databases & Caching ---
+  - canonical_id: postgresql
+    name: PostgreSQL
+    category: Databases & Caching
+    purpose: Relational database
+    packages: [psycopg2, psycopg2-binary, psycopg, asyncpg, pg, "@prisma/client"]
+    docker_images: ["postgres", "postgis/postgis", "timescale/timescaledb"]
+    terraform_prefixes: ["aws_db_instance", "aws_rds_cluster", "google_sql_database", "azurerm_postgresql"]
+    uri_prefixes: ["postgresql://", "postgres://", "jdbc:postgresql://"]
+
+  - canonical_id: mysql
+    name: MySQL / MariaDB
+    category: Databases & Caching
+    purpose: Relational database
+    packages: [mysql-connector-python, pymysql, mysqlclient, mysql2, aiomysql]
+    docker_images: ["mysql", "mariadb"]
+    uri_prefixes: ["mysql://", "mariadb://", "jdbc:mysql://"]
+
+  - canonical_id: sqlite
+    name: SQLite
+    category: Databases & Caching
+    purpose: Embedded relational database
+    packages: [aiosqlite, better-sqlite3, sqlite3]
+    uri_prefixes: ["sqlite:///"]
+
+  - canonical_id: mongodb
+    name: MongoDB
+    category: Databases & Caching
+    purpose: Document NoSQL database
+    packages: [pymongo, motor, mongoose, mongodb]
+    docker_images: ["mongo"]
+    uri_prefixes: ["mongodb://", "mongodb+srv://"]
+
+  - canonical_id: redis
+    name: Redis
+    category: Databases & Caching
+    purpose: In-memory cache, streams, and message broker
+    packages: [redis, aioredis, ioredis, "@redis/client"]
+    docker_images: ["redis", "bitnami/redis"]
+    terraform_prefixes: ["aws_elasticache_"]
+    uri_prefixes: ["redis://", "rediss://"]
+
+  - canonical_id: aws-dynamodb
+    name: Amazon DynamoDB
+    category: Databases & Caching
+    purpose: Managed key-value and document database
+    packages: [pynamodb, "@aws-sdk/client-dynamodb"]
+    docker_images: ["amazon/dynamodb-local"]
+    terraform_prefixes: ["aws_dynamodb_"]
+
+  - canonical_id: elasticsearch
+    name: Elasticsearch / OpenSearch
+    category: Databases & Caching
+    purpose: Full-text search and analytics engine
+    packages: [elasticsearch, opensearch-py, "@elastic/elasticsearch"]
+    docker_images: ["elasticsearch", "opensearchproject/opensearch"]
+
+  - canonical_id: clickhouse
+    name: ClickHouse
+    category: Databases & Caching
+    purpose: Column-oriented analytical database
+    packages: [clickhouse-connect, clickhouse-driver, "@clickhouse/client"]
+    docker_images: ["clickhouse/clickhouse-server"]
+
+  # --- Messaging & Streaming ---
+  - canonical_id: apache-kafka
+    name: Apache Kafka
+    category: Messaging & Streaming
+    purpose: Distributed event streaming platform
+    packages: [confluent-kafka, kafka-python, aiokafka, kafkajs]
+    docker_images: ["confluentinc/cp-kafka", "bitnami/kafka", "apache/kafka"]
+    terraform_prefixes: ["aws_msk_"]
+    uri_prefixes: ["kafka://"]
+
+  - canonical_id: rabbitmq
+    name: RabbitMQ
+    category: Messaging & Streaming
+    purpose: AMQP message broker
+    packages: [pika, aio-pika, amqplib]
+    docker_images: ["rabbitmq"]
+    uri_prefixes: ["amqp://", "amqps://"]
+
+  - canonical_id: celery
+    name: Celery
+    category: Messaging & Streaming
+    purpose: Distributed task queue
+    packages: [celery]
+    imports: ["celery"]
+
+  # --- Frameworks & AI ---
+  - canonical_id: fastapi
+    name: FastAPI
+    category: Frameworks & Runtime
+    purpose: Asynchronous Python web/API framework
+    packages: [fastapi]
+    imports: ["fastapi"]
+
+  - canonical_id: django
+    name: Django
+    category: Frameworks & Runtime
+    purpose: Full-stack Python web framework and ORM
+    packages: [django]
+    files: ["manage.py"]
+    imports: ["django"]
+
+  - canonical_id: flask
+    name: Flask
+    category: Frameworks & Runtime
+    purpose: Lightweight Python web framework
+    packages: [flask]
+    imports: ["flask"]
+
+  - canonical_id: sqlalchemy
+    name: SQLAlchemy
+    category: Frameworks & Runtime
+    purpose: Python SQL toolkit and ORM
+    packages: [sqlalchemy, alembic]
+    files: ["alembic.ini"]
+    imports: ["sqlalchemy", "alembic"]
+
+  - canonical_id: prisma
+    name: Prisma
+    category: Frameworks & Runtime
+    purpose: TypeScript/Node.js ORM and schema migrations
+    packages: [prisma, "@prisma/client"]
+    files: ["schema.prisma"]
+
+  - canonical_id: spring-boot
+    name: Spring Boot
+    category: Frameworks & Runtime
+    purpose: Java application framework
+    packages: [spring-boot-starter-web, spring-boot-starter-data-jpa]
+
+  - canonical_id: nextjs
+    name: Next.js
+    category: Frameworks & Runtime
+    purpose: Full-stack React web framework
+    packages: [next]
+    files: ["next.config.js", "next.config.mjs", "next.config.ts"]
+
+  - canonical_id: react
+    name: React
+    category: Frameworks & Runtime
+    purpose: Frontend UI library
+    packages: [react, react-dom]
+
+  - canonical_id: fastmcp
+    name: FastMCP
+    category: Frameworks & Runtime
+    purpose: Model Context Protocol server framework
+    packages: [fastmcp, mcp]
+    imports: ["fastmcp"]
+
+  - canonical_id: litellm
+    name: LiteLLM
+    category: Frameworks & Runtime
+    purpose: Unified multi-provider LLM client
+    packages: [litellm]
+    imports: ["litellm"]
+
+  - canonical_id: pydantic
+    name: Pydantic
+    category: Frameworks & Runtime
+    purpose: Data validation and settings modeling
+    packages: [pydantic]
+    imports: ["pydantic"]
+
+  # --- Infrastructure & DevOps ---
+  - canonical_id: docker
+    name: Docker
+    category: Infrastructure & DevOps
+    purpose: Container packaging and runtime
+    files: ["Dockerfile", "Dockerfile.*"]
+
+  - canonical_id: docker-compose
+    name: Docker Compose
+    category: Infrastructure & DevOps
+    purpose: Multi-container service orchestration
+    files: ["docker-compose.yml", "docker-compose.yaml", "docker-compose.*.yml", "docker-compose.*.yaml", "compose.yml", "compose.yaml"]
+
+  - canonical_id: terraform
+    name: Terraform
+    category: Infrastructure & DevOps
+    purpose: Infrastructure as Code provisioning
+    files: ["*.tf", "*.tfvars"]
+
+  - canonical_id: kubernetes
+    name: Kubernetes
+    category: Infrastructure & DevOps
+    purpose: Container orchestration manifests
+    files: ["kustomization.yaml", "kustomization.yml"]
+
+  - canonical_id: helm
+    name: Helm
+    category: Infrastructure & DevOps
+    purpose: Kubernetes package charts
+    files: ["Chart.yaml"]
+
+  - canonical_id: github-actions
+    name: GitHub Actions
+    category: Infrastructure & DevOps
+    purpose: CI/CD automation workflows
+    files: [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+
+  - canonical_id: gitlab-ci
+    name: GitLab CI
+    category: Infrastructure & DevOps
+    purpose: CI/CD pipelines
+    files: [".gitlab-ci.yml"]

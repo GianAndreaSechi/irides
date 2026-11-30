@@ -14,8 +14,9 @@ COPY tests/core /app/tests/core
 # Copy the requirements file for the core component
 COPY core/requirements.txt /app/core/requirements.txt
 
-# Install any needed packages specified in core/requirements.txt
-RUN pip install --no-cache-dir -r /app/core/requirements.txt
+# Install any needed packages specified in core/requirements.txt and irides_core editable
+RUN pip install --no-cache-dir -r /app/core/requirements.txt \
+ && pip install --no-cache-dir -e "/app/core[redis]"
 
 # Command to run core tests by default
 # This can be overridden when running the container

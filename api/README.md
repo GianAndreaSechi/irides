@@ -1,6 +1,6 @@
 # API
 
-FastAPI service exposing database introspection over HTTP. Provides synchronous point-in-time endpoints, async scan job enqueueing, stored metadata read/write, and a browser UI. Depends only on **core**.
+FastAPI service exposing database introspection, asynchronous table & repository discovery jobs, stored metadata read/write, and a browser UI over HTTP. Depends only on **core**.
 
 All routes are versioned under `/api/v1`.
 
@@ -52,6 +52,32 @@ Scan scope & options (all optional):
 ```
 
 - **Target Resolution**: If `instance_name` is provided without `config_name`, the API automatically resolves the target configuration. Requests with instances not matching any configured target are rejected with `HTTP 400 Bad Request`.
+
+### Async Repository Discovery Jobs (`irides-prism`)
+
+Enqueues multi-repository discovery scans onto the dedicated Redis Stream (`{prefix}:prism:queue`) consumed by [`worker_prism`](../worker_prism/README.md) (isolated from DB credentials).
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/api/v1/prism/scan` | Enqueue an async `irides-prism` scan job — returns `job_id` (HTTP 202 Accepted) |
+| `GET` | `/api/v1/prism/scan/{job_id}` | Retrieve Prism job status; add `?include_results=true` for per-repo reports |
+| `GET` | `/api/v1/prism/scans?limit=50` | List recent Prism scan jobs (newest first) |
+
+Example request payload:
+```json
+{
+  "paths": ["https://github.com/org/checkout-service.git"],
+  "mode": "auto",
+  "output_dir": "/app/storage/prism",
+  "only": "all",
+  "use_ai": false,
+  "force": false,
+  "dry_run": false,
+  "open_pr": true,
+  "git_provider": "auto",
+  "branch": "irides/docs-update"
+}
+```
 
 ### Metadata Store API
 

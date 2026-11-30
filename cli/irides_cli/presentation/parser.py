@@ -1,8 +1,10 @@
 """Argparse command definitions; no business logic belongs here."""
 
 import argparse
+from typing import Any, Callable, Dict, List, Optional
 
 from core.db_connector.configurations import SUPPORTED_CONNECTOR_TYPES
+from irides_cli.plugins import CLIPlugin, register_cli_plugins
 
 
 def _add_scope_arguments(parser: argparse.ArgumentParser, *, table: bool = False) -> None:
@@ -15,12 +17,14 @@ def _add_scope_arguments(parser: argparse.ArgumentParser, *, table: bool = False
     parser.add_argument("--no-cache", action="store_true", help="Bypass the Redis cache")
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser(
+    plugin_registrars: Optional[List[Callable[[argparse._SubParsersAction], CLIPlugin]]] = None,
+) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="irides",
         description="Inspect databases and generate Git-ready documentation through Irides core.",
     )
-    parser.add_argument("--version", action="version", version="irides 0.1.4")
+    parser.add_argument("--version", action="version", version="irides 0.2.0")
     parser.add_argument(
         "-e", "--env-file", dest="env_file", help="Path to .env file to load variables from"
     )
@@ -262,4 +266,9 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Show unmasked secret values",
     )
+
+    plugin_handlers: Dict[str, Callable[[argparse.Namespace], Any]] = register_cli_plugins(
+        subparsers, registrars=plugin_registrars
+    )
+    parser.set_defaults(_plugin_handlers=plugin_handlers)
     return parser

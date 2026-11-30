@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "irides-cli"
-version = "0.1.4"
+version = "0.2.0"
 description = "A command-line interface for discovering, inspecting, and managing structured database context for AI systems."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = {text = "Apache-2.0"}
 authors = [
     {name = "Gian Andrea Sechi", email = "me@gianandreasechi.com"}
@@ -20,14 +20,21 @@ classifiers = [
     "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Topic :: Database",
 ]
 dependencies = [
-    "irides-core>=0.1.4",
+    "irides-core>=0.2.0",
+]
+
+[project.optional-dependencies]
+prism = [
+    "irides-prism>=0.2.0",
+]
+redis = [
+    "irides-core[redis]>=0.2.0",
 ]
 
 [project.scripts]

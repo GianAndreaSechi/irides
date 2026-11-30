@@ -1,0 +1,4 @@
+loguru
+python-dotenv
+-e /app/core[redis]
+-e /app/prism[all]

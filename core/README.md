@@ -1,46 +1,39 @@
-# Core (`irides_core` / `core.db_connector`)
+# Core (`irides_core` — v0.2.0)
 
-Shared Python library used by the **CLI**, **API**, and **Worker**. It provides the public `Catalog` facade, database connector abstractions, Pydantic models, optional Redis cache management, configuration loading, metadata persistence, project manifest validation, and the async job store.
+Shared Python library used by the **CLI**, **Prism**, **API**, and **Workers** (`worker` & `worker_prism`). As of `0.2.0`, `irides_core` is the canonical domain-organized package (`db/`, `contracts/`, `ai/`, `jobs/`, `config/`) and `redis` is an optional extra (`irides-core[redis]`).
 
-Both `import irides_core` and `import core.db_connector` are supported.
+Both canonical `import irides_core...` and legacy `import core.db_connector...` (via a backward-compatible shim) are supported.
 
 ---
 
 ## Package Structure
 
-```
-core/db_connector/
-├── connectors/           # DB-specific connector implementations
-│   ├── mysql.py
-│   ├── postgres.py
-│   ├── sqlite.py
-│   ├── duckdb.py
-│   ├── dynamodb.py
-│   ├── mongodb.py
-│   ├── athena.py
-│   ├── trino.py
-│   └── presto.py
-├── exporting/            # Multi-format artifact exporting (Markdown, OKF)
-│   ├── __init__.py
-│   ├── models.py         # ExportFormat, ExportOptions
-│   ├── preformatters.py  # essential_record deterministic view
-│   ├── markdown.py       # Markdown table renderer
-│   ├── okf.py            # Open Knowledge Format (OKF v0.2) renderer
-│   └── artifact_store.py # FileArtifactStore (atomic write, 0644, bundle index)
-├── models/               # Pydantic data models
-│   ├── instance.py
-│   ├── schema.py
-│   ├── table.py
-│   ├── column.py
-│   ├── table_details.py  # TableDescription, PrimaryKey, ForeignKey, Index, Partition
-│   └── scan_job.py       # ScanJob, ScanScope, ScanStatus
-├── interface.py          # BaseConnector abstract class
-├── manager.py            # ConnectorManager (auto-discovers BaseConnector implementations)
-├── cache_manager.py      # Redis cache (get/set with prefix + TTL)
-├── config_service.py     # ConfigService — resolves configs & instances to connectors
-├── configurations.py     # DB configuration loading from environment variables
-├── storage.py            # Metadata persistence (BaseMetadataStore + FileMetadataStore)
-└── job_store.py          # JobStore — Redis Stream queue + job metadata & result storage
+```text
+core/
+├── irides_core/              # Canonical domain-organized package (v0.2.0)
+│   ├── ai/
+│   │   └── ai_service.py     # LLMJsonClient + AIDocumentationService (LiteLLM)
+│   ├── config/
+│   │   ├── configurations.py # DB & runtime config loading (YAML/JSON/.env)
+│   │   ├── cache_manager.py  # Optional Redis cache (soft-imports redis)
+│   │   ├── config_service.py # ConfigService — resolves configs & instances
+│   │   └── storage.py        # BaseMetadataStore + FileMetadataStore
+│   ├── contracts/
+│   │   ├── discovery_models.py # Shared database.md / technology.md contracts
+│   │   ├── manifest.py       # Project manifest validator & reverse-link builder
+│   │   └── exporting/        # Markdown & OKF v0.2 artifact exporters
+│   ├── db/
+│   │   ├── connectors/       # mysql, postgres, sqlite, duckdb, dynamodb, mongodb, athena, trino
+│   │   ├── models/           # Instance, Schema, Table, Column, TableDescription
+│   │   ├── catalog.py        # Public Catalog facade and iter_describe orchestration
+│   │   ├── interface.py      # BaseConnector abstract class
+│   │   ├── manager.py        # ConnectorManager (auto-discovers BaseConnector)
+│   │   └── sql_utils.py
+│   └── jobs/
+│       ├── models/           # ScanJob, ScanScope, ScanStatus, PrismJob, PrismJobScope
+│       ├── job_store.py      # JobStore — Redis Stream queue for DB scans (requires [redis])
+│       └── prism_job_store.py# PrismJobStore — Redis Stream queue for Prism scans
+└── db_connector/             # Thin backward-compatible shim aliasing irides_core.*
 ```
 
 ---
@@ -61,14 +54,17 @@ Provides multi-format artifact exporting decoupled from raw JSON storage.
 ```text
 storage/
   metadata/
-    {config}/{instance}/{schema}/{table}.json
+    database/{config}/{instance}/{schema}/{table}.json
+    prism/{project}/database.json & technology.json
   exports/
     markdown/
-      {config}/{instance}/{schema}/{table}.md
+      database/{config}/{instance}/{schema}/{table}.md
+      prism/{project}/database.md & technology.md
     okf/
       catalog/
-        index.md
-        {config}/{instance}/{schema}/{table}.md
+        index.md                                  # Unified OKF v0.2 index (DB tables + Prism projects)
+        database/{config}/{instance}/{schema}/{table}.md
+        prism/{project}/database.md & technology.md
 ```
 
 ### `storage.py`
@@ -95,6 +91,7 @@ Key behaviours:
 - **Automatic export regeneration**: Calling `update_table_metadata` to merge human annotations automatically regenerates the corresponding Markdown and OKF documents.
 - **Custom field carry-forward**: any key not in `_SYSTEM_KEYS` (`metadata_key`, `config_name`, `instance_name`, `schema_name`, `table_name`, `updated_at`, `schema_description`, `ai_documentation`) is preserved across re-describe calls. Human-added fields such as `owner`, `tags`, and `notes` survive schema refreshes.
 - **`only_if_changed`**: when `True`, `save_table_metadata` skips the JSON write if `schema_description` is identical to the stored version, leaving `updated_at` and human annotations untouched, but exports the current state.
+- **Unified Prism Catalog Support (`save_prism_metadata`)**: `FileMetadataStore` and `FileArtifactStore` also persist canonical Prism JSON (`metadata/prism/...`) and render Markdown + OKF v0.2 exports (`exports/okf/catalog/prism/...`), indexing both DB tables and Prism project docs in the single `okf/catalog/index.md` without exposing `"prism"` in DB `list_configs()` / `list_instances()` queries. `export_all()` regenerates both DB and Prism exports offline.
 - **`ai_documentation` preservation**: if `ai_documentation=None` is passed, the existing stored AI doc is kept rather than overwritten.
 - **Protected fields**: `update_table_metadata` silently ignores `metadata_key`, `config_name`, `instance_name`, `schema_name`, `table_name`, and `updated_at` in the payload — these are always managed by the system.
 
@@ -112,7 +109,14 @@ Paginated list responses follow this envelope:
 Use `get_metadata_store()` (factory function) to obtain the configured store. Set `METADATA_STORE_TYPE=file` (default) or extend with future backends (`s3`, `athena`).
 
 ### `ai_service.py`
-**`AIDocumentationService`**: Non-blocking integration with LiteLLM (`LITELLM_MODEL`, default `gpt-4o-mini`). Generates high-level domain summaries and column descriptions. When requested, generated docs are attached to `TableDescription.ai_documentation` with `ai_generation_status`; failures also include `ai_generation_error`. If `litellm` is uninstalled, API keys are missing, or network errors occur, it logs a warning and returns no documentation without throwing exceptions.
+- **`LLMJsonClient`**: Fault-tolerant LiteLLM wrapper (`LITELLM_MODEL`, default `gpt-4o-mini`) with `has_api_key()` check, retry/timeout handling, and JSON parsing. Shared by both DB documentation and `irides-prism` AI refinement.
+- **`AIDocumentationService`**: Uses `LLMJsonClient` to generate high-level domain summaries and column descriptions. When requested, generated docs are attached to `TableDescription.ai_documentation` with `ai_generation_status`; failures also include `ai_generation_error`.
+
+### `discovery_models.py`
+Shared Pydantic v2 contracts for `irides-prism` (`DatabaseOverviewDoc`, `DatabaseInstanceEntry`, `DatabaseTableEntry`, `TechnologyOverviewDoc`, `TechnologyEntry`, `DocEvidence`) and `is_irides_managed_markdown()` ownership validation (`managed_by: irides`).
+
+### `prism_job_store.py`
+Manages asynchronous `irides-prism` multi-repository discovery jobs via Redis (`{prefix}:prism:queue`, `prism-workers` consumer group, `{prefix}:prism:job:{job_id}`, `{prefix}:prism:results:{job_id}`, and `{prefix}:prism:jobs`).
 
 ### `configurations.py`
 Reads database connection parameters from environment variables. `DB_TARGETS` supports any number of named targets for any connector.
@@ -174,10 +178,14 @@ Copy `.env.example` to `.env` and configure as needed.
 | `DB_TARGETS` | *(none)* | Comma-separated list of named DB targets |
 | `STORAGE_METADATA_DIR` | `storage/metadata` | Metadata JSON output directory |
 | `STORAGE_EXPORT_DIR` | `storage/exports` | Directory for generated Markdown and OKF exports |
+| `STORAGE_PRISM_DIR` | `storage/prism` | Default vault output directory for Prism worker |
 | `METADATA_STORE_TYPE` | `file` | Metadata store backend (`file`; `s3`/`athena` planned) |
 | `LITELLM_MODEL` | `gpt-4o-mini` | LiteLLM model for AI documentation |
 | `LITELLM_API_KEY` | *(none)* | Optional provider API key override |
 | `LITELLM_API_BASE` | *(none)* | Optional custom LiteLLM API base URL |
+| `GITHUB_TOKEN` | *(none)* | GitHub token for private clones and PR creation |
+| `GITLAB_TOKEN` | *(none)* | GitLab token for private clones and MR creation |
+| `IRIDES_GIT_TOKEN` | *(none)* | Generic fallback Git token for Prism |
 
 DB activation vars — see [root README](../README.md#db-configuration--activation).
 

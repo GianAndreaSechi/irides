@@ -1,0 +1,66 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "irides-prism"
+version = "0.2.0"
+description = "Static and AI-assisted repository scanner generating standardized database.md and technology.md overviews for Irides."
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "Apache-2.0"}
+authors = [
+    {name = "Gian Andrea Sechi", email = "me@gianandreasechi.com"}
+]
+keywords = ["database", "technology", "discovery", "markdown", "irides", "documentation", "monorepo"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Documentation",
+]
+dependencies = [
+    "irides-core>=0.2.0",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+sql = [
+    "sqlglot>=25.0",
+]
+ai = [
+    "irides-core[ai]",
+]
+git = [
+    "httpx>=0.27",
+]
+all = [
+    "sqlglot>=25.0",
+    "irides-core[ai]",
+    "httpx>=0.27",
+]
+dev = [
+    "pytest>=7.0.0",
+]
+
+[project.scripts]
+irides-prism = "irides_prism.cli_standalone:main"
+
+[project.entry-points."irides.cli_plugins"]
+prism = "irides_prism.cli_plugin:register_cli"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["irides_prism*"]
+
+[tool.setuptools.package-data]
+irides_prism = ["detectors/*.yaml"]
+
+[project.urls]
+"Source Code" = "https://github.com/GianAndreaSechi/irides/tree/main/prism"
+"Homepage" = "https://www.gianandreasechi.com"

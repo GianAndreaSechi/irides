@@ -4,4 +4,4 @@ uvicorn
 loguru
 python-dotenv
 toons
--e /app/core
+-e /app/core[redis]
