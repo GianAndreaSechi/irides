@@ -46,6 +46,9 @@ SUPPORTED_ENV_KEYS = frozenset(
         "AWS_SESSION_TOKEN",
         "AWS_REGION",
         "AWS_DEFAULT_REGION",
+        "GITHUB_TOKEN",
+        "GITLAB_TOKEN",
+        "IRIDES_GIT_TOKEN",
     }
 )
 

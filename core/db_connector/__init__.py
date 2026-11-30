@@ -1,4 +1,4 @@
-from .ai_service import AIDocumentationService, AIGenerationOutcome
+from .ai_service import AIDocumentationService, AIGenerationOutcome, LLMJsonClient
 from .cache_manager import CacheManager, NullCacheManager
 from .catalog import Catalog, DescribeOutcome, build_schema_description
 from .config_service import ConfigService
@@ -10,6 +10,17 @@ from .configurations import (
     save_target_configuration,
     set_env_variable,
     unset_env_variable,
+)
+from .discovery_models import (
+    ConfidenceLevel,
+    DatabaseInstanceEntry,
+    DatabaseOverviewDoc,
+    DatabaseTableEntry,
+    DocEvidence,
+    TableUsageType,
+    TechnologyEntry,
+    TechnologyOverviewDoc,
+    is_irides_managed_markdown,
 )
 from .exporting import ExportFormat, ExportOptions, FileArtifactStore
 from .interface import BaseConnector
@@ -47,16 +58,22 @@ from .storage import (
 __all__ = [
     "AIDocumentationService",
     "AIGenerationOutcome",
+    "LLMJsonClient",
     "AmbiguousMetadataError",
     "BaseConnector",
     "BaseMetadataStore",
     "CacheManager",
     "Catalog",
     "Column",
+    "ConfidenceLevel",
     "ConfigService",
     "ConnectorManager",
     "CorruptedMetadataError",
+    "DatabaseInstanceEntry",
+    "DatabaseOverviewDoc",
+    "DatabaseTableEntry",
     "DescribeOutcome",
+    "DocEvidence",
     "ExportFormat",
     "ExportOptions",
     "FileArtifactStore",
@@ -75,12 +92,16 @@ __all__ = [
     "Schema",
     "Table",
     "TableDescription",
+    "TableUsageType",
+    "TechnologyEntry",
+    "TechnologyOverviewDoc",
     "build_metadata_key",
     "build_reverse_links",
     "build_schema_description",
     "get_db_configurations",
     "get_env_variables",
     "get_metadata_store",
+    "is_irides_managed_markdown",
     "load_project_manifest",
     "mask_configurations",
     "remove_target_configuration",
