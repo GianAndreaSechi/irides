@@ -32,9 +32,16 @@ from api.irides_api.models.requests.schema_request import SchemaRequest
 from api.irides_api.models.requests.table_request import TableRequest
 from api.irides_api.models.requests.describe_table_request import DescribeTableRequest
 from api.irides_api.models.requests.scan_request import ScanRequest
+from api.irides_api.services.catalog_service import CatalogExplorerService  # noqa: F401
+from api.irides_api.services.redis_health import (
+    check_redis_status,
+    format_redis_unavailable_detail,
+    is_redis_unavailable_error,
+)
 from api.irides_api.services.response_service import api_response
 from api.irides_api.services.scan_service import ScanService
 from core.db_connector.job_store import JobStore
+from api.irides_api.routers.catalog_router import router as catalog_router
 from api.irides_api.routers.enrichment_router import router as enrichment_router
 from api.irides_api.routers.metadata_router import router as metadata_router
 from api.irides_api.routers.prism_router import router as prism_router
@@ -100,6 +107,10 @@ def get_scan_service() -> ScanService:
     return scan_service
 
 
+def get_redis_status() -> Dict[str, Any]:
+    return check_redis_status()
+
+
 # Helper to extract no_cache header
 def get_no_cache_header(no_cache: Optional[str] = Header(None)) -> bool:
     return no_cache is not None and no_cache.lower() == "true"
@@ -137,6 +148,23 @@ async def ping(http_request: Request):
         http_request,
         "Pong!",
         {"status": "success", "timestamp": datetime.now(timezone.utc).isoformat()},
+    )
+
+
+@v1.get("/status")
+async def api_status(
+    http_request: Request,
+    redis_status: Dict[str, Any] = Depends(get_redis_status),
+):
+    """Report API readiness and whether Redis is active for async queue operations."""
+    return api_response(
+        http_request,
+        "API status retrieved successfully.",
+        {
+            "status": "ok",
+            "async_enabled": bool(redis_status.get("available")),
+            "redis": redis_status,
+        },
     )
 
 @v1.get("/configurations")
@@ -364,11 +392,14 @@ async def enqueue_scan(
 
     except ConnectionError as e:
         logger.error(f"API: Scan enqueue failed — Redis unreachable: {e}")
-        raise HTTPException(status_code=503, detail=f"Queue unavailable: {e}")
+        raise HTTPException(status_code=503, detail=format_redis_unavailable_detail(e))
     except ValueError as e:
         logger.error(f"API: Scan enqueue rejected: {e}")
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
+        if is_redis_unavailable_error(e):
+            logger.error(f"API: Scan enqueue failed — Redis unreachable: {e}")
+            raise HTTPException(status_code=503, detail=format_redis_unavailable_detail(e))
         logger.exception("API: Unexpected error while enqueuing scan job")
         raise HTTPException(status_code=500, detail=f"An unexpected error occurred: {e}")
 
@@ -397,6 +428,9 @@ async def get_scan_job(
     except HTTPException:
         raise
     except Exception as e:
+        if is_redis_unavailable_error(e):
+            logger.error(f"API: Retrieving scan job {job_id} failed — Redis unreachable: {e}")
+            raise HTTPException(status_code=503, detail=format_redis_unavailable_detail(e))
         logger.exception(f"API: Unexpected error retrieving scan job {job_id}")
         raise HTTPException(status_code=500, detail=f"An unexpected error occurred: {e}")
 
@@ -418,10 +452,14 @@ async def list_scan_jobs(
             [j.model_dump(mode="json") for j in jobs],
         )
     except Exception as e:
+        if is_redis_unavailable_error(e):
+            logger.error(f"API: Listing scan jobs failed — Redis unreachable: {e}")
+            raise HTTPException(status_code=503, detail=format_redis_unavailable_detail(e))
         logger.exception("API: Unexpected error listing scan jobs")
         raise HTTPException(status_code=500, detail=f"An unexpected error occurred: {e}")
 
 
+v1.include_router(catalog_router)
 v1.include_router(metadata_router)
 v1.include_router(prism_router)
 v1.include_router(enrichment_router)

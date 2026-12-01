@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Irides DB Explorer</title>
+  <title>Irides Knowledge Explorer</title>
   <script src="https://unpkg.com/react@18.2.0/umd/react.production.min.js" crossorigin></script>
   <script src="https://unpkg.com/react-dom@18.2.0/umd/react-dom.production.min.js" crossorigin></script>
   <script src="https://unpkg.com/@babel/standalone@7.23.10/babel.min.js"></script>
@@ -12,16 +12,18 @@
     catch { document.documentElement.dataset.theme = 'dark'; }
   </script>
   <link rel="stylesheet" href="/static/irides-basic.css" />
+  <script src="/static/markdown.js"></script>
+  <script src="/static/graph_engine.js"></script>
 </head>
 <body>
 <div id="root"></div>
 
 <script type="text/babel">
-const { useState, useEffect, useRef, useCallback } = React;
+const { useState, useEffect, useRef, useMemo, useCallback } = React;
 
-const API      = '/api/v1';
-const PAGE_SZ  = 200;
-const POLL_MS  = 2500;
+const API       = '/api/v1';
+const PAGE_SZ   = 200;
+const POLL_MS   = 2500;
 const PROTECTED = new Set(['metadata_key','config_name','instance_name','schema_name','table_name','updated_at']);
 
 function getInitialTheme() {
@@ -57,10 +59,10 @@ async function apiFetch(path) {
   return (await r.json()).data;
 }
 
-async function apiPost(path, body) {
+async function apiPost(path, body, extraHeaders = {}) {
   const r = await fetch(API + path, {
     method: 'POST',
-    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    headers: authHeaders({ 'Content-Type': 'application/json', ...extraHeaders }),
     body: JSON.stringify(body),
   });
   if (!r.ok) {
@@ -90,7 +92,7 @@ async function apiPatch(path, body) {
 }
 
 function highlight(str) {
-  const esc = str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const esc = String(str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
   return esc.replace(
     /("(\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g,
     m => {
@@ -102,19 +104,26 @@ function highlight(str) {
   );
 }
 
-// ── SearchBox ─────────────────────────────────────────────────────────────────
+function kindBadgeInfo(kind, docType) {
+  if (kind === 'database' || kind === 'database_table') return { cls: 'badge--db', label: 'DB Table' };
+  if (kind === 'prism_technology' || docType === 'technology') return { cls: 'badge--tech', label: 'Prism Tech' };
+  if (kind === 'prism' || kind === 'prism_database') return { cls: 'badge--prism', label: 'Prism DB' };
+  if (kind === 'index') return { cls: 'badge--ok', label: 'OKF Index' };
+  if (kind === 'instance' || kind === 'schema') return { cls: 'badge--warn', label: kind };
+  return { cls: '', label: kind || 'Doc' };
+}
 
-function SearchBox({ value, onChange }) {
+// ── SearchBox & NavPanel ──────────────────────────────────────────────────────
+
+function SearchBox({ value, onChange, placeholder = 'Filter loaded items…' }) {
   return (
     <div className="srch">
       <span className="srch-icon">⌕</span>
-      <input className="srch-input" type="text" value={value} onChange={e => onChange(e.target.value)} placeholder="Filter loaded items…" />
+      <input className="srch-input" type="text" value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} />
       {value && <button className="srch-clear" onClick={() => onChange('')}>×</button>}
     </div>
   );
 }
-
-// ── NavPanel ──────────────────────────────────────────────────────────────────
 
 function NavPanel({ title, icon, items, selected, onSelect, filter, onFilter,
                     loading, error, disabled, scanLabel, onScan, scanning }) {
@@ -145,7 +154,9 @@ function NavPanel({ title, icon, items, selected, onSelect, filter, onFilter,
           {!error && !loading && filtered.length === 0 && <li className="nlist-empty">{filter ? 'No results' : 'Empty'}</li>}
           {filtered.map(item => (
             <li key={item} className={`nitem${selected === item ? ' nitem--on' : ''}`}
-              onClick={() => onSelect(item)} title={item}>{item}</li>
+              onClick={() => onSelect(item)} title={item}>
+              <span style={{overflow:'hidden',textOverflow:'ellipsis'}}>{item}</span>
+            </li>
           ))}
         </ul>
       </>}
@@ -153,62 +164,136 @@ function NavPanel({ title, icon, items, selected, onSelect, filter, onFilter,
   );
 }
 
-// ── Breadcrumb ────────────────────────────────────────────────────────────────
-
-function Breadcrumb({ inst, db, tbl, onInst, onDb }) {
-  if (!inst) return null;
+function PrismSidebarPanel({ items, selectedDocId, onSelectDoc, filter, onFilter, loading }) {
+  const filtered = (items || []).filter(item => {
+    const q = filter.toLowerCase();
+    return !q ||
+      (item.title || '').toLowerCase().includes(q) ||
+      (item.project_key || '').toLowerCase().includes(q) ||
+      (item.doc_type || '').toLowerCase().includes(q);
+  });
   return (
-    <div className="hdr-bc">
-      <span className="hdr-bc-link" onClick={onInst}>{inst}</span>
-      {db  && <><span className="hdr-bc-sep">›</span><span className="hdr-bc-link" onClick={onDb}>{db}</span></>}
-      {tbl && <><span className="hdr-bc-sep">›</span><span className="hdr-bc-cur">{tbl}</span></>}
+    <div className="npanel" style={{flex: 1}}>
+      <div className="npanel-head">
+        <span className="npanel-icon">◈</span>
+        <span className="npanel-title">Prism Overviews</span>
+        {loading
+          ? <span className="spin" style={{fontSize:12,color:'var(--text-light)'}}>↻</span>
+          : <span className="npanel-count">{filtered.length}</span>}
+      </div>
+      <SearchBox value={filter} onChange={onFilter} placeholder="Filter projects or docs…" />
+      <ul className="nlist">
+        {!loading && filtered.length === 0 && (
+          <li className="nlist-empty">{filter ? 'No matching Prism docs' : 'No Prism scans yet'}</li>
+        )}
+        {filtered.map(item => {
+          const isTech = item.doc_type === 'technology';
+          const pillCls = isTech ? 'badge--tech' : 'badge--prism';
+          return (
+            <li key={item.doc_id}
+              className={`nitem nitem--prism${selectedDocId === item.doc_id ? ' nitem--on' : ''}`}
+              onClick={() => onSelectDoc(item.doc_id)}
+              title={item.doc_id}>
+              <div className="nitem-row">
+                <span style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',fontWeight:500}}>
+                  {item.project || item.project_key}
+                </span>
+                <span className={`pill-mini ${pillCls}`}>{item.doc_type || 'doc'}</span>
+              </div>
+              <div className="nitem-sub">{item.project_key}</div>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
 
-// ── ScanStatusBar ─────────────────────────────────────────────────────────────
+// ── JobStatusBar ──────────────────────────────────────────────────────────────
 
-function ScanStatusBar({ scan, onDismiss }) {
-  if (!scan) return null;
-  const cls = scan.status === 'completed' ? 'scan-bar--done'
-            : scan.status === 'failed'    ? 'scan-bar--error'
-            : '';
-  const icon = scan.status === 'completed' ? '✓'
-             : scan.status === 'failed'    ? '✗'
-             : <span className="spin">↻</span>;
+function JobStatusBar({ job, onDismiss }) {
+  if (!job) return null;
+  const isDone = job.status === 'completed';
+  const isErr  = job.status === 'failed' || job.status === 'partial';
+  const cls = isDone ? 'scan-bar--done' : isErr ? 'scan-bar--error' : '';
+  const icon = isDone ? '✓' : isErr ? '✗' : <span className="spin">↻</span>;
+  const label = job.kind === 'prism' ? 'Prism scan' : job.kind === 'enrich' ? 'Enrichment' : 'DB scan';
   return (
     <div className={`scan-bar ${cls}`}>
       <span>{icon}</span>
       <span className="scan-bar-msg">
-        <strong>Scan {scan.status}</strong>
-        {scan.jobId && <span style={{opacity:.7}}> · job {scan.jobId.slice(0,8)}…</span>}
-        {scan.result_count != null && <span style={{opacity:.7}}> · {scan.result_count} tables</span>}
-        {scan.error && <span> — {scan.error}</span>}
+        <strong>{label} {job.status}</strong>
+        {job.jobId && <span style={{opacity:.7}}> · job {job.jobId.slice(0,8)}…</span>}
+        {job.result_count != null && <span style={{opacity:.7}}> · {job.result_count} items</span>}
+        {job.error && <span> — {job.error}</span>}
       </span>
-      {(scan.status === 'completed' || scan.status === 'failed') &&
-        <button className="scan-bar-dismiss" onClick={onDismiss}>×</button>}
+      {(isDone || isErr) && <button className="scan-bar-dismiss" onClick={onDismiss}>×</button>}
     </div>
   );
 }
 
-// ── DetailPanel ───────────────────────────────────────────────────────────────
+// ── DocumentPanel ─────────────────────────────────────────────────────────────
 
-function DetailPanel({ inst, db, tbl, detail, onSaved, onReload }) {
-  const [editing,      setEditing]      = useState(false);
-  const [text,         setText]         = useState('');
-  const [jsonErr,      setJsonErr]      = useState('');
-  const [saveStatus,   setSaveStatus]   = useState(null);   // null | saving | ok | warn | err
-  const [saveMsg,      setSaveMsg]      = useState('');
-  const [refreshing,   setRefreshing]   = useState(false);
-  const [exportMd,     setExportMd]     = useState(true);
-  const [exportOkf,    setExportOkf]    = useState(true);
-  const [preformat,    setPreformat]    = useState(true);
+function DocumentPanel({
+  doc,
+  loadingDoc,
+  onOpenDoc,
+  onOpenLocalGraph,
+  onSavedMetadata,
+  onReloadDoc,
+}) {
+  const [viewTab, setViewTab]     = useState('rendered'); // rendered | markdown | okf | json
+  const [editing, setEditing]     = useState(false);
+  const [text, setText]           = useState('');
+  const [jsonErr, setJsonErr]     = useState('');
+  const [saveStatus, setSaveStatus] = useState(null);
+  const [saveMsg, setSaveMsg]     = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [exportMd, setExportMd]   = useState(true);
+  const [exportOkf, setExportOkf] = useState(true);
+  const [preformat, setPreformat] = useState(true);
+  const [copied, setCopied]       = useState(false);
   const taRef = useRef(null);
 
-  useEffect(() => { setEditing(false); setJsonErr(''); setSaveStatus(null); setExportMd(true); setExportOkf(true); setPreformat(true); }, [inst, db, tbl]);
+  const meta = doc?.metadata || null;
+  const isDb = doc?.kind === 'database' && Boolean(meta);
+  const mdText = doc?.markdown || doc?.okf || '';
+  const okfText = doc?.okf || '';
+
+  useEffect(() => {
+    setEditing(false);
+    setJsonErr('');
+    setSaveStatus(null);
+    setSaveMsg('');
+    setCopied(false);
+    if (!mdText && meta) setViewTab('json');
+    else if (!mdText && okfText) setViewTab('okf');
+    else setViewTab('rendered');
+  }, [doc?.doc_id]);
+
+  const parsedMd = useMemo(() => {
+    const raw = viewTab === 'okf' ? okfText : mdText;
+    if (!raw || !window.IridesMarkdown) return { frontmatter: null, html: '' };
+    const { frontmatter } = window.IridesMarkdown.parseFrontmatter(raw);
+    const html = window.IridesMarkdown.renderMarkdownToHtml(raw);
+    return { frontmatter, html };
+  }, [mdText, okfText, viewTab]);
+
+  function handleRenderedClick(e) {
+    const link = e.target.closest('[data-wikilink]');
+    if (!link) return;
+    e.preventDefault();
+    const target = link.getAttribute('data-wikilink');
+    if (target) onOpenDoc(target);
+  }
 
   function startEdit() {
-    setText(JSON.stringify(detail, null, 2)); setJsonErr(''); setSaveStatus(null); setSaveMsg('');
+    if (!meta) return;
+    setText(JSON.stringify(meta, null, 2));
+    setJsonErr('');
+    setSaveStatus(null);
+    setSaveMsg('');
+    setViewTab('json');
     setEditing(true);
     setTimeout(() => taRef.current?.focus(), 30);
   }
@@ -228,29 +313,41 @@ function DetailPanel({ inst, db, tbl, detail, onSaved, onReload }) {
   }
 
   async function handleSave() {
+    if (!meta) return;
     let parsed;
     try { parsed = JSON.parse(text); } catch (e) { setJsonErr(e.message); return; }
     const payload = Object.fromEntries(Object.entries(parsed).filter(([k]) => !PROTECTED.has(k)));
     if (!Object.keys(payload).length) { setSaveStatus('err'); setSaveMsg('No editable fields.'); return; }
     setSaveStatus('saving');
     try {
-      const cfgParam = detail?.config_name ? `?config_name=${encodeURIComponent(detail.config_name)}` : '';
-      const updated = await apiPatch(`/metadata/${encodeURIComponent(inst)}/${encodeURIComponent(db)}/${encodeURIComponent(tbl)}${cfgParam}`, payload);
-      onSaved(updated); setEditing(false); setSaveStatus('ok');
+      const cfgParam = meta.config_name ? `?config_name=${encodeURIComponent(meta.config_name)}` : '';
+      const updated = await apiPatch(
+        `/metadata/${encodeURIComponent(meta.instance_name)}/${encodeURIComponent(meta.schema_name)}/${encodeURIComponent(meta.table_name)}${cfgParam}`,
+        payload
+      );
+      onSavedMetadata(updated);
+      setEditing(false);
+      setSaveStatus('ok');
+      setSaveMsg('Metadata saved and exports regenerated.');
+      onReloadDoc(doc.doc_id);
       setTimeout(() => setSaveStatus(null), 3000);
-    } catch (e) { setSaveStatus('err'); setSaveMsg(e.message); }
+    } catch (e) {
+      setSaveStatus('err');
+      setSaveMsg(e.message);
+    }
   }
 
   async function handleRefreshSchema() {
-    if (!detail?.config_name) return;
-    setRefreshing(true); setSaveStatus(null);
+    if (!meta?.config_name) return;
+    setRefreshing(true);
+    setSaveStatus(null);
     try {
       await apiPost('/describe', {
-        config_name:     detail.config_name,
-        instance_name:   detail.instance_name,
-        schema_name:     detail.schema_name,
-        table_name:      detail.table_name,
-        save_metadata:   true,
+        config_name: meta.config_name,
+        instance_name: meta.instance_name,
+        schema_name: meta.schema_name,
+        table_name: meta.table_name,
+        save_metadata: true,
         only_if_changed: true,
         generate_ai_docs: false,
         export_options: {
@@ -258,51 +355,75 @@ function DetailPanel({ inst, db, tbl, detail, onSaved, onReload }) {
           preformat,
         },
       });
-      const cfgParam = detail?.config_name ? `?config_name=${encodeURIComponent(detail.config_name)}` : '';
-      const updated = await apiFetch(`/metadata/${encodeURIComponent(inst)}/${encodeURIComponent(db)}/${encodeURIComponent(tbl)}${cfgParam}`);
+      const cfgParam = meta.config_name ? `?config_name=${encodeURIComponent(meta.config_name)}` : '';
+      const updated = await apiFetch(
+        `/metadata/${encodeURIComponent(meta.instance_name)}/${encodeURIComponent(meta.schema_name)}/${encodeURIComponent(meta.table_name)}${cfgParam}`
+      );
       if (updated._unchanged) {
-        setSaveStatus('warn'); setSaveMsg('Schema unchanged; no changes were saved.');
+        setSaveStatus('warn');
+        setSaveMsg('Schema unchanged; exports refreshed.');
       } else {
-        onSaved(updated); setSaveStatus('ok'); setSaveMsg('Schema updated from the live database.');
+        onSavedMetadata(updated);
+        setSaveStatus('ok');
+        setSaveMsg('Schema updated from the live database.');
       }
+      onReloadDoc(doc.doc_id);
       setTimeout(() => setSaveStatus(null), 4000);
     } catch (e) {
-      setSaveStatus('err'); setSaveMsg(e.message);
-    } finally { setRefreshing(false); }
+      setSaveStatus('err');
+      setSaveMsg(e.message);
+    } finally {
+      setRefreshing(false);
+    }
   }
+
+  function handleCopy(str) {
+    if (!str) return;
+    navigator.clipboard?.writeText(str).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    }).catch(() => {});
+  }
+
+  const badgeInfo = kindBadgeInfo(doc.kind, meta?.doc_type);
+  const wikilinks = doc.wikilinks || [];
+  const backlinks = doc.backlinks || [];
+  const tldr = doc.enrichment?.tldr;
 
   return (
     <div className="detail">
       <div className="detail-hdr">
         <div>
-          <div className="detail-title">{tbl}</div>
+          <div className="detail-title">
+            <span className={`badge ${badgeInfo.cls}`}>{badgeInfo.label}</span>
+            <span>{doc.title}</span>
+          </div>
           <div className="detail-badges">
-            {detail.config_name && <span className="badge">⚙ {detail.config_name}</span>}
-            {detail.updated_at  && <span className="badge">🕐 {new Date(detail.updated_at).toLocaleString('en-US')}</span>}
+            {doc.subtitle && <span className="badge">{doc.subtitle}</span>}
+            {meta?.owner && <span className="badge">👤 {meta.owner}</span>}
+            {doc.updated_at && <span className="badge">🕐 {new Date(doc.updated_at).toLocaleString('en-US')}</span>}
+            {doc.enrichment && <span className="badge badge--prism">✦ Enriched ({doc.enrichment.mode || 'static'})</span>}
           </div>
         </div>
+
         <div className="detail-actions">
-          {!editing ? (
+          {doc.doc_id !== 'index' && (
+            <button className="btn btn-secondary" onClick={() => onOpenLocalGraph(doc.doc_id)}
+              title="Open Obsidian-style local neighborhood graph">
+              🕸 Local Graph
+            </button>
+          )}
+          {isDb && !editing && (
             <>
-              <label className="chk-inline" title="Generate the Markdown export when refreshing">
-                <input type="checkbox" checked={exportMd} onChange={e => setExportMd(e.target.checked)} />
-                Export Markdown
-              </label>
-              <label className="chk-inline" title="Generate the Open Knowledge Format bundle when refreshing">
-                <input type="checkbox" checked={exportOkf} onChange={e => setExportOkf(e.target.checked)} />
-                Export OKF
-              </label>
-              <label className="chk-inline" title="Keep only essential data in generated artifacts">
-                <input type="checkbox" checked={preformat} onChange={e => setPreformat(e.target.checked)} />
-                Essential
-              </label>
-              <button className="btn btn-secondary" onClick={handleRefreshSchema} disabled={refreshing || !detail.config_name}
-                title={detail.config_name ? 'Re-describe the table from the live database and update the schema if it changed' : 'config_name unavailable'}>
+              <button className="btn btn-secondary" onClick={handleRefreshSchema}
+                disabled={refreshing || !meta.config_name}
+                title={meta.config_name ? 'Re-describe from live DB and regenerate exports' : 'config_name unavailable'}>
                 {refreshing ? <><span className="spin">↻</span> Refreshing…</> : '↺ Refresh schema'}
               </button>
-              <button className="btn btn-primary" onClick={startEdit}>Edit</button>
+              <button className="btn btn-primary" onClick={startEdit}>Edit JSON</button>
             </>
-          ) : (
+          )}
+          {isDb && editing && (
             <>
               <button className="btn btn-ghost" onClick={() => setEditing(false)} disabled={saveStatus === 'saving'}>Cancel</button>
               <button className="btn btn-primary" onClick={handleSave} disabled={!!jsonErr || saveStatus === 'saving'}>
@@ -313,47 +434,738 @@ function DetailPanel({ inst, db, tbl, detail, onSaved, onReload }) {
         </div>
       </div>
 
-      {saveStatus === 'ok'   && <div className="alert alert-ok" >✓ {saveMsg || 'Saved successfully'}</div>}
-      {saveStatus === 'warn' && <div className="alert alert-warn">⚠ {saveMsg}</div>}
-      {saveStatus === 'err'  && <div className="alert alert-err" >✗ {saveMsg}</div>}
-
-      {editing ? (
-        <div className="edit-body">
-          {jsonErr && <div className="json-err-msg">Invalid JSON — {jsonErr}</div>}
-          <textarea ref={taRef} className={`json-ta${jsonErr ? ' json-ta--inv' : ''}`}
-            value={text} onChange={e => handleChange(e.target.value)}
-            onKeyDown={handleTab} spellCheck={false} autoCorrect="off" autoCapitalize="off" />
-          <p className="edit-hint">
-            Protected fields (not editable):&nbsp;
-            {[...PROTECTED].map((f, i) => (
-              <React.Fragment key={f}><code>{f}</code>{i < PROTECTED.size - 1 ? ' · ' : ''}</React.Fragment>
-            ))}
-          </p>
+      <div className="detail-tabs">
+        <div className="detail-tab-group">
+          <button className={`tab-btn${viewTab === 'rendered' ? ' tab-btn--on' : ''}`}
+            onClick={() => { setEditing(false); setViewTab('rendered'); }} disabled={!mdText}>
+            📖 Rendered
+          </button>
+          <button className={`tab-btn${viewTab === 'markdown' ? ' tab-btn--on' : ''}`}
+            onClick={() => { setEditing(false); setViewTab('markdown'); }} disabled={!mdText}>
+            📝 Markdown
+          </button>
+          <button className={`tab-btn${viewTab === 'okf' ? ' tab-btn--on' : ''}`}
+            onClick={() => { setEditing(false); setViewTab('okf'); }} disabled={!okfText}>
+            ◈ OKF v0.2
+          </button>
+          <button className={`tab-btn${viewTab === 'json' ? ' tab-btn--on' : ''}`}
+            onClick={() => setViewTab('json')} disabled={!meta}>
+            {'{}'} JSON
+          </button>
         </div>
-      ) : (
+
+        {isDb && !editing && (
+          <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
+            <label className="chk-inline" title="Generate Markdown export on refresh">
+              <input type="checkbox" checked={exportMd} onChange={e => setExportMd(e.target.checked)} />
+              Markdown
+            </label>
+            <label className="chk-inline" title="Generate OKF v0.2 bundle on refresh">
+              <input type="checkbox" checked={exportOkf} onChange={e => setExportOkf(e.target.checked)} />
+              OKF
+            </label>
+            <label className="chk-inline" title="Keep only essential fields in artifacts">
+              <input type="checkbox" checked={preformat} onChange={e => setPreformat(e.target.checked)} />
+              Essential
+            </label>
+          </div>
+        )}
+      </div>
+
+      {tldr && (
+        <div className="tldr-banner">
+          <span className="tldr-label">TL;DR</span>
+          <span>{tldr}</span>
+        </div>
+      )}
+
+      {saveStatus === 'ok'   && <div className="alert alert-ok">✓ {saveMsg || 'Saved successfully'}</div>}
+      {saveStatus === 'warn' && <div className="alert alert-warn">⚠ {saveMsg}</div>}
+      {saveStatus === 'err'  && <div className="alert alert-err">✗ {saveMsg}</div>}
+
+      {loadingDoc && <div className="overlay"><div className="loader" /> Loading document…</div>}
+
+      {viewTab === 'rendered' && (
+        <div className="md-scroll" onClick={handleRenderedClick}>
+          {parsedMd.frontmatter && Object.keys(parsedMd.frontmatter).length > 0 && (
+            <div className="fm-grid">
+              {Object.entries(parsedMd.frontmatter).map(([k, v]) => (
+                <span key={k} className="fm-chip">
+                  <strong>{k}:</strong> {Array.isArray(v) ? v.join(', ') : String(v)}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {parsedMd.html ? (
+            <div className="md-body" dangerouslySetInnerHTML={{ __html: parsedMd.html }} />
+          ) : (
+            <div className="empty" style={{minHeight: 180}}>
+              <div className="empty-text">No Markdown content available for this document.</div>
+            </div>
+          )}
+
+          {(wikilinks.length > 0 || backlinks.length > 0) && (
+            <div className="links-panel">
+              <div className="links-card">
+                <div className="links-card-title">
+                  <span>Outgoing Wikilinks</span>
+                  <span>{wikilinks.length}</span>
+                </div>
+                {wikilinks.length === 0 ? (
+                  <div style={{fontSize:12,color:'var(--text-light)'}}>None</div>
+                ) : (
+                  <div className="links-list">
+                    {wikilinks.map((wl, i) => (
+                      <div key={`${wl.target}-${wl.relation}-${i}`} className="links-item"
+                        onClick={() => onOpenDoc(wl.target)} title={wl.target}>
+                        <span style={{fontWeight:500,color:'var(--prism)'}}>↗ {wl.alias || wl.target}</span>
+                        <span className="links-item-rel">
+                          {wl.relation}{wl.source_column ? ` (${wl.source_column})` : ''}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="links-card">
+                <div className="links-card-title">
+                  <span>Incoming Backlinks</span>
+                  <span>{backlinks.length}</span>
+                </div>
+                {backlinks.length === 0 ? (
+                  <div style={{fontSize:12,color:'var(--text-light)'}}>None</div>
+                ) : (
+                  <div className="links-list">
+                    {backlinks.map((bl, i) => (
+                      <div key={`${bl.source}-${bl.relation}-${i}`} className="links-item"
+                        onClick={() => onOpenDoc(bl.source)} title={bl.source}>
+                        <span style={{fontWeight:500,color:'var(--accent)'}}>↙ {bl.source_label}</span>
+                        <span className="links-item-rel">{bl.label || bl.relation}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {(viewTab === 'markdown' || viewTab === 'okf') && (
         <div className="view-body">
-          <pre className="json-pre" dangerouslySetInnerHTML={{ __html: highlight(JSON.stringify(detail, null, 2)) }} />
+          <div className="raw-toolbar">
+            <span>
+              Source: <strong>{viewTab === 'okf' ? doc.okf_source : doc.markdown_source}</strong> · <code>{doc.doc_id}</code>
+            </span>
+            <button className="btn btn-secondary btn-sm" onClick={() => handleCopy(viewTab === 'okf' ? okfText : mdText)}>
+              {copied ? '✓ Copied' : 'Copy'}
+            </button>
+          </div>
+          <pre className="json-pre raw-pre">{viewTab === 'okf' ? okfText : mdText}</pre>
+        </div>
+      )}
+
+      {viewTab === 'json' && (
+        editing ? (
+          <div className="edit-body">
+            {jsonErr && <div className="json-err-msg">Invalid JSON — {jsonErr}</div>}
+            <textarea ref={taRef} className={`json-ta${jsonErr ? ' json-ta--inv' : ''}`}
+              value={text} onChange={e => handleChange(e.target.value)}
+              onKeyDown={handleTab} spellCheck={false} autoCorrect="off" autoCapitalize="off" />
+            <p className="edit-hint">
+              Protected fields (not editable):&nbsp;
+              {[...PROTECTED].map((f, i) => (
+                <React.Fragment key={f}><code>{f}</code>{i < PROTECTED.size - 1 ? ' · ' : ''}</React.Fragment>
+              ))}
+            </p>
+          </div>
+        ) : (
+          <div className="view-body">
+            <div className="raw-toolbar">
+              <span>Canonical Metadata JSON · <code>{doc.doc_id}</code></span>
+              <button className="btn btn-secondary btn-sm" onClick={() => handleCopy(JSON.stringify(meta, null, 2))}>
+                {copied ? '✓ Copied' : 'Copy'}
+              </button>
+            </div>
+            <pre className="json-pre" dangerouslySetInnerHTML={{ __html: highlight(JSON.stringify(meta, null, 2)) }} />
+          </div>
+        )
+      )}
+    </div>
+  );
+}
+
+// ── GraphView (Obsidian-style) ────────────────────────────────────────────────
+
+function GraphView({
+  graphData,
+  loading,
+  theme,
+  localFocusId,
+  localDepth,
+  includeStructure,
+  onToggleStructure,
+  onSetLocalFocus,
+  onSetLocalDepth,
+  onOpenDocument,
+  onRefreshGraph,
+}) {
+  const canvasRef = useRef(null);
+  const engineRef = useRef(null);
+
+  const [showDb, setShowDb]           = useState(true);
+  const [showPrismDb, setShowPrismDb] = useState(true);
+  const [showTech, setShowTech]       = useState(true);
+  const [showOrphans, setShowOrphans] = useState(true);
+  const [showLabels, setShowLabels]   = useState(true);
+  const [showFkEdges, setShowFkEdges] = useState(true);
+  const [showPrismEdges, setShowPrismEdges] = useState(true);
+  const [filterQuery, setFilterQuery] = useState('');
+  const [selectedNode, setSelectedNode] = useState(null);
+
+  const filteredGraph = useMemo(() => {
+    const rawNodes = graphData?.nodes || [];
+    const rawEdges = graphData?.edges || [];
+
+    const allowedKind = (k) => {
+      if (k === 'database_table') return showDb;
+      if (k === 'prism_database') return showPrismDb;
+      if (k === 'prism_technology') return showTech;
+      return true; // instance, schema, unresolved
+    };
+
+    const allowedEdge = (e) => {
+      if (e.relation === 'fk' || e.relation === 'implicit_fk') return showFkEdges;
+      if (e.relation === 'uses_table' || e.relation === 'same_project') return showPrismEdges;
+      return true;
+    };
+
+    let candidateNodes = rawNodes.filter(n => allowedKind(n.kind));
+    let candidateIds = new Set(candidateNodes.map(n => n.id));
+    let candidateEdges = rawEdges.filter(
+      e => candidateIds.has(e.source) && candidateIds.has(e.target) && allowedEdge(e)
+    );
+
+    // Local neighborhood BFS if localFocusId is active
+    if (localFocusId && candidateIds.has(localFocusId)) {
+      const keep = new Set([localFocusId]);
+      let frontier = new Set([localFocusId]);
+      for (let hop = 0; hop < localDepth; hop++) {
+        const next = new Set();
+        for (const e of candidateEdges) {
+          if (frontier.has(e.source) && !keep.has(e.target)) { keep.add(e.target); next.add(e.target); }
+          if (frontier.has(e.target) && !keep.has(e.source)) { keep.add(e.source); next.add(e.source); }
+        }
+        frontier = next;
+      }
+      candidateNodes = candidateNodes.filter(n => keep.has(n.id));
+      candidateEdges = candidateEdges.filter(e => keep.has(e.source) && keep.has(e.target));
+    }
+
+    // Recompute degrees in filtered subgraph for orphan filtering
+    const deg = new Map(candidateNodes.map(n => [n.id, 0]));
+    for (const e of candidateEdges) {
+      deg.set(e.source, (deg.get(e.source) || 0) + 1);
+      deg.set(e.target, (deg.get(e.target) || 0) + 1);
+    }
+    const finalNodes = candidateNodes
+      .map(n => ({ ...n, degree: deg.get(n.id) || 0 }))
+      .filter(n => showOrphans || n.degree > 0 || n.id === localFocusId);
+    const finalIds = new Set(finalNodes.map(n => n.id));
+    const finalEdges = candidateEdges.filter(e => finalIds.has(e.source) && finalIds.has(e.target));
+
+    return { nodes: finalNodes, edges: finalEdges };
+  }, [graphData, showDb, showPrismDb, showTech, showOrphans, showFkEdges, showPrismEdges, localFocusId, localDepth]);
+
+  useEffect(() => {
+    if (!canvasRef.current || !window.IridesGraphEngine) return;
+    const engine = new window.IridesGraphEngine(canvasRef.current, {
+      onSelectNode: (node) => setSelectedNode(node),
+      onOpenNode: (node) => {
+        if (node && node.kind !== 'instance' && node.kind !== 'schema' && node.kind !== 'unresolved') {
+          onOpenDocument(node.id);
+        }
+      },
+    });
+    engineRef.current = engine;
+    return () => {
+      engine.destroy();
+      engineRef.current = null;
+    };
+  }, [onOpenDocument]);
+
+  useEffect(() => {
+    engineRef.current?.setTheme(theme);
+  }, [theme]);
+
+  useEffect(() => {
+    engineRef.current?.setOptions({
+      showLabels,
+      highlightQuery: filterQuery,
+      selectedId: selectedNode?.id || localFocusId || null,
+    });
+  }, [showLabels, filterQuery, selectedNode?.id, localFocusId]);
+
+  useEffect(() => {
+    if (!engineRef.current) return;
+    engineRef.current.setData(filteredGraph.nodes, filteredGraph.edges);
+    if (localFocusId) {
+      const focused = filteredGraph.nodes.find(n => n.id === localFocusId);
+      if (focused) setSelectedNode(focused);
+      setTimeout(() => engineRef.current?.fitToView(), 120);
+    }
+  }, [filteredGraph, localFocusId]);
+
+  const inspectorLinks = useMemo(() => {
+    if (!selectedNode) return { outgoing: [], incoming: [] };
+    const byId = new Map((graphData?.nodes || []).map(n => [n.id, n]));
+    const outgoing = [];
+    const incoming = [];
+    for (const e of (graphData?.edges || [])) {
+      if (e.source === selectedNode.id) {
+        outgoing.push({ node: byId.get(e.target), id: e.target, relation: e.relation, label: e.label });
+      } else if (e.target === selectedNode.id) {
+        incoming.push({ node: byId.get(e.source), id: e.source, relation: e.relation, label: e.label });
+      }
+    }
+    return { outgoing, incoming };
+  }, [selectedNode, graphData]);
+
+  const isDocOpenable = selectedNode && !['instance', 'schema', 'unresolved'].includes(selectedNode.kind);
+
+  return (
+    <div className="graph-view">
+      <canvas ref={canvasRef} className="graph-canvas" />
+
+      {loading && <div className="overlay"><div className="loader" /> Building catalog graph…</div>}
+
+      {!loading && filteredGraph.nodes.length === 0 && (
+        <div className="overlay" style={{background:'transparent',pointerEvents:'none'}}>
+          <div className="empty">
+            <div className="empty-icon">🕸</div>
+            <div className="empty-text">No nodes match the current graph filters. Run <code>describe</code>, <code>prism</code>, or <code>enrich</code> to populate the catalog.</div>
+          </div>
+        </div>
+      )}
+
+      <div className="graph-controls">
+        <div style={{display:'flex',alignItems:'center',justifyContent:'space-between'}}>
+          <span className="graph-sec-title" style={{marginBottom:0}}>Obsidian Graph</span>
+          <button className="btn btn-ghost btn-sm" onClick={onRefreshGraph} title="Reload graph from server">↻</button>
+        </div>
+
+        <input className="srch-input" style={{padding:'5px 9px'}} type="text"
+          value={filterQuery} onChange={e => setFilterQuery(e.target.value)}
+          placeholder="Highlight node…" />
+
+        {localFocusId && (
+          <div className="graph-focus-box">
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:6}}>
+              <strong style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+                Focus: {localFocusId.split('/').pop()}
+              </strong>
+              <button className="btn btn-ghost btn-sm" onClick={() => onSetLocalFocus(null)}>Global</button>
+            </div>
+            <div className="graph-depth-row">
+              <button className={`tab-btn${localDepth === 1 ? ' tab-btn--on' : ''}`} style={{flex:1,justifyContent:'center'}} onClick={() => onSetLocalDepth(1)}>1 hop</button>
+              <button className={`tab-btn${localDepth === 2 ? ' tab-btn--on' : ''}`} style={{flex:1,justifyContent:'center'}} onClick={() => onSetLocalDepth(2)}>2 hops</button>
+            </div>
+          </div>
+        )}
+
+        <div>
+          <div className="graph-sec-title">Node Groups</div>
+          <label className="graph-chk">
+            <input type="checkbox" checked={showDb} onChange={e => setShowDb(e.target.checked)} />
+            <span className="graph-dot" style={{background:'#60a5fa'}} /> DB Tables
+          </label>
+          <label className="graph-chk">
+            <input type="checkbox" checked={showPrismDb} onChange={e => setShowPrismDb(e.target.checked)} />
+            <span className="graph-dot" style={{background:'#a78bfa'}} /> Prism Database
+          </label>
+          <label className="graph-chk">
+            <input type="checkbox" checked={showTech} onChange={e => setShowTech(e.target.checked)} />
+            <span className="graph-dot" style={{background:'#34d399'}} /> Prism Technology
+          </label>
+          <label className="graph-chk">
+            <input type="checkbox" checked={includeStructure} onChange={e => onToggleStructure(e.target.checked)} />
+            <span className="graph-dot" style={{background:'#fbbf24'}} /> Instance / Schema Hubs
+          </label>
+        </div>
+
+        <div>
+          <div className="graph-sec-title">Relations & Display</div>
+          <label className="graph-chk">
+            <input type="checkbox" checked={showFkEdges} onChange={e => setShowFkEdges(e.target.checked)} />
+            PK / FK Edges
+          </label>
+          <label className="graph-chk">
+            <input type="checkbox" checked={showPrismEdges} onChange={e => setShowPrismEdges(e.target.checked)} />
+            Prism / Project Edges
+          </label>
+          <label className="graph-chk">
+            <input type="checkbox" checked={showOrphans} onChange={e => setShowOrphans(e.target.checked)} />
+            Show Orphan Nodes
+          </label>
+          <label className="graph-chk">
+            <input type="checkbox" checked={showLabels} onChange={e => setShowLabels(e.target.checked)} />
+            Always Show Labels
+          </label>
+        </div>
+
+        <div className="graph-zoom-row">
+          <button className="btn btn-secondary btn-sm" style={{flex:1}} onClick={() => engineRef.current?.zoomIn()}>+</button>
+          <button className="btn btn-secondary btn-sm" style={{flex:1}} onClick={() => engineRef.current?.zoomOut()}>−</button>
+          <button className="btn btn-secondary btn-sm" style={{flex:1}} onClick={() => engineRef.current?.fitToView()}>Fit</button>
+          <button className="btn btn-secondary btn-sm" style={{flex:1}} onClick={() => engineRef.current?.reheat()}>Layout</button>
+        </div>
+
+        <div className="graph-stats">
+          <span>Nodes: <strong>{filteredGraph.nodes.length}</strong></span>
+          <span>Edges: <strong>{filteredGraph.edges.length}</strong></span>
+          <span>Tip: double-click node</span>
+        </div>
+      </div>
+
+      {selectedNode && (
+        <div className="graph-inspector">
+          <div className="graph-insp-hdr">
+            <div>
+              <span className={`badge ${kindBadgeInfo(selectedNode.kind).cls}`} style={{marginBottom:5}}>
+                {kindBadgeInfo(selectedNode.kind).label}
+              </span>
+              <div className="graph-insp-title">{selectedNode.label}</div>
+              <div className="graph-insp-sub">{selectedNode.id}</div>
+            </div>
+            <button className="btn btn-ghost btn-sm" onClick={() => setSelectedNode(null)}>×</button>
+          </div>
+
+          {(selectedNode.owner || (selectedNode.tags || []).length > 0) && (
+            <div className="detail-badges">
+              {selectedNode.owner && <span className="badge">👤 {selectedNode.owner}</span>}
+              {(selectedNode.tags || []).map(t => <span key={t} className="badge">#{t}</span>)}
+            </div>
+          )}
+
+          {selectedNode.tldr && (
+            <div style={{fontSize:12,background:'var(--prism-bg)',border:'1px solid var(--prism-bdr)',padding:'7px 9px',borderRadius:6}}>
+              {selectedNode.tldr}
+            </div>
+          )}
+
+          <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
+            {isDocOpenable && (
+              <button className="btn btn-primary btn-sm" style={{flex:1,justifyContent:'center'}}
+                onClick={() => onOpenDocument(selectedNode.id)}>
+                📖 Open Document
+              </button>
+            )}
+            <button className="btn btn-secondary btn-sm" style={{flex:1,justifyContent:'center'}}
+              onClick={() => onSetLocalFocus(selectedNode.id)}>
+              🕸 Focus Local
+            </button>
+          </div>
+
+          <div>
+            <div className="graph-sec-title">Outgoing ({inspectorLinks.outgoing.length})</div>
+            <div className="links-list">
+              {inspectorLinks.outgoing.length === 0 && <span style={{fontSize:11.5,color:'var(--text-light)'}}>None</span>}
+              {inspectorLinks.outgoing.map((l, idx) => (
+                <div key={idx} className="links-item" onClick={() => l.node && setSelectedNode(l.node)}>
+                  <span style={{color:'var(--prism)'}}>↗ {l.node?.label || l.id}</span>
+                  <span className="links-item-rel">{l.label}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="graph-sec-title">Incoming ({inspectorLinks.incoming.length})</div>
+            <div className="links-list">
+              {inspectorLinks.incoming.length === 0 && <span style={{fontSize:11.5,color:'var(--text-light)'}}>None</span>}
+              {inspectorLinks.incoming.map((l, idx) => (
+                <div key={idx} className="links-item" onClick={() => l.node && setSelectedNode(l.node)}>
+                  <span style={{color:'var(--accent)'}}>↙ {l.node?.label || l.id}</span>
+                  <span className="links-item-rel">{l.label}</span>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </div>
   );
 }
 
-// ── ScanModal ─────────────────────────────────────────────────────────────────
+// ── SearchView ────────────────────────────────────────────────────────────────
 
-function ScanModal({ pending, onConfirm, onCancel }) {
-  const [genAi,        setGenAi]        = useState(false);
-  const [exportMd,     setExportMd]     = useState(true);
-  const [exportOkf,    setExportOkf]    = useState(true);
-  const [preformat,    setPreformat]    = useState(true);
-  const scope = pending.schema_name
-    ? `database "${pending.schema_name}" on "${pending.instance_name}"`
-    : `instance "${pending.instance_name}"`;
+function SearchView({
+  query,
+  onQueryChange,
+  selConfig,
+  onOpenDoc,
+  onShowInGraph,
+}) {
+  const [kindFilter, setKindFilter] = useState('all'); // all | database | prism
+  const [tagFilter, setTagFilter]   = useState('');
+  const [results, setResults]       = useState([]);
+  const [total, setTotal]           = useState(0);
+  const [engine, setEngine]         = useState('lexical');
+  const [loading, setLoading]       = useState(false);
+  const [error, setError]           = useState(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setLoading(true);
+      setError(null);
+      const params = new URLSearchParams();
+      if (query.trim()) params.set('q', query.trim());
+      if (kindFilter !== 'all') params.set('kind', kindFilter);
+      if (selConfig) params.set('config_name', selConfig);
+      if (tagFilter.trim()) params.set('tag', tagFilter.trim());
+      params.set('limit', '50');
+      apiFetch(`/catalog/search?${params.toString()}`)
+        .then(d => {
+          setResults(d.results || []);
+          setTotal(d.total || 0);
+          setEngine(d.engine || 'lexical');
+        })
+        .catch(e => setError(e.message))
+        .finally(() => setLoading(false));
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [query, kindFilter, selConfig, tagFilter]);
+
+  return (
+    <div className="search-view">
+      <div className="search-hero">
+        <div className="search-bar-row">
+          <input className="search-big-input" type="text" autoFocus
+            value={query} onChange={e => onQueryChange(e.target.value)}
+            placeholder="Search tables, columns, Prism projects, technologies, tags, or Markdown…" />
+          {query && <button className="btn btn-ghost" onClick={() => onQueryChange('')}>Clear</button>}
+        </div>
+        <div className="search-filters">
+          <div className="detail-tab-group">
+            <button className={`tab-btn${kindFilter === 'all' ? ' tab-btn--on' : ''}`} onClick={() => setKindFilter('all')}>All</button>
+            <button className={`tab-btn${kindFilter === 'database' ? ' tab-btn--on' : ''}`} onClick={() => setKindFilter('database')}>Database</button>
+            <button className={`tab-btn${kindFilter === 'prism' ? ' tab-btn--on' : ''}`} onClick={() => setKindFilter('prism')}>Prism</button>
+          </div>
+          <input className="srch-input" style={{width:150,padding:'4px 10px'}} type="text"
+            value={tagFilter} onChange={e => setTagFilter(e.target.value)}
+            placeholder="Filter tag…" />
+          <span className="badge" style={{marginLeft:'auto'}}>
+            {loading ? 'Searching…' : `${total} results`} · engine: {engine}
+          </span>
+        </div>
+      </div>
+
+      <div className="search-results">
+        {error && <div className="alert alert-err" style={{margin:0}}>✗ {error}</div>}
+        {!loading && !error && results.length === 0 && (
+          <div className="empty">
+            <div className="empty-icon">⌕</div>
+            <div className="empty-text">No catalog entries matched your search.</div>
+          </div>
+        )}
+        {results.map(item => {
+          const b = kindBadgeInfo(item.kind, item.doc_type);
+          return (
+            <div key={item.doc_id} className="search-card">
+              <div className="search-card-top">
+                <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+                  <span className={`badge ${b.cls}`}>{b.label}</span>
+                  <span className="search-card-title" onClick={() => onOpenDoc(item.doc_id)}>{item.title}</span>
+                  <span style={{fontSize:12,color:'var(--text-muted)'}}>{item.subtitle}</span>
+                </div>
+                <div style={{display:'flex',gap:6}}>
+                  <button className="btn btn-secondary btn-sm" onClick={() => onShowInGraph(item.doc_id)}>🕸 Graph</button>
+                  <button className="btn btn-primary btn-sm" onClick={() => onOpenDoc(item.doc_id)}>Open</button>
+                </div>
+              </div>
+              {item.snippet && <div className="search-card-snippet">{item.snippet}</div>}
+              <div className="search-card-foot">
+                <div className="detail-badges">
+                  {(item.matched_fields || []).map(f => <span key={f} className="badge">match: {f}</span>)}
+                  {item.owner && <span className="badge">👤 {item.owner}</span>}
+                  {(item.tags || []).map(t => <span key={t} className="badge">#{t}</span>)}
+                </div>
+                {query.trim() && <span style={{fontSize:11,color:'var(--text-light)'}}>score {item.score}</span>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ── Modals (DB Scan, Prism Scan, Enrichment Run) ──────────────────────────────
+
+function RedisOfflineAlert({ redisOffline, margin = '0 0 12px 0' }) {
+  if (!redisOffline) return null;
+  return (
+    <div className="alert alert-warn" style={{margin}}>
+      ⚠ <strong>Redis is offline</strong> — async jobs (DB Scan, Prism, Enrichment) require Redis. Start it with:{' '}
+      <code>docker compose -f infra/docker-compose.infra.yml up -d</code>
+    </div>
+  );
+}
+
+function ScanModal({ pending, redisOffline, onConfirm, onCancel }) {
+  const [configName, setConfigName]     = useState(pending.config_name || '');
+  const [instanceName, setInstanceName] = useState(pending.instance_name || '');
+  const [schemaName, setSchemaName]     = useState(pending.schema_name || '');
+  const [liveConfigs, setLiveConfigs]   = useState([]);
+  const [liveInsts, setLiveInsts]       = useState([]);
+  const [liveSchemas, setLiveSchemas]   = useState([]);
+  const [loadingCfg, setLoadingCfg]     = useState(true);
+  const [loadingInst, setLoadingInst]   = useState(false);
+  const [loadingSch, setLoadingSch]     = useState(false);
+  const [liveErr, setLiveErr]           = useState(null);
+
+  const [onlyIfChanged, setOnlyIfChanged] = useState(false);
+  const [noCache, setNoCache]             = useState(false);
+  const [genAi, setGenAi]                 = useState(false);
+  const [exportMd, setExportMd]           = useState(true);
+  const [exportOkf, setExportOkf]         = useState(true);
+  const [preformat, setPreformat]         = useState(true);
+
+  useEffect(() => {
+    setLoadingCfg(true);
+    apiFetch('/configurations')
+      .then(d => setLiveConfigs(Array.isArray(d) ? d : []))
+      .catch(e => setLiveErr(e.message))
+      .finally(() => setLoadingCfg(false));
+  }, []);
+
+  function fetchLiveInstances(cfg = configName) {
+    setLoadingInst(true);
+    setLiveErr(null);
+    const body = cfg ? { config_name: cfg } : {};
+    const hdrs = noCache ? { 'no-cache': 'true' } : {};
+    apiPost('/instances', body, hdrs)
+      .then(d => {
+        const names = (Array.isArray(d) ? d : []).map(x => (typeof x === 'string' ? x : x?.name)).filter(Boolean);
+        setLiveInsts(names);
+      })
+      .catch(e => setLiveErr(e.message))
+      .finally(() => setLoadingInst(false));
+  }
+
+  function fetchLiveSchemas(cfg = configName, inst = instanceName) {
+    setLoadingSch(true);
+    setLiveErr(null);
+    const body = {};
+    if (cfg) body.config_name = cfg;
+    if (inst.trim()) body.instance_name = inst.trim();
+    const hdrs = noCache ? { 'no-cache': 'true' } : {};
+    apiPost('/schemas', body, hdrs)
+      .then(d => {
+        const names = (Array.isArray(d) ? d : []).map(x => (typeof x === 'string' ? x : x?.name)).filter(Boolean);
+        setLiveSchemas(names);
+      })
+      .catch(e => setLiveErr(e.message))
+      .finally(() => setLoadingSch(false));
+  }
+
+  useEffect(() => {
+    if (!loadingCfg && liveConfigs.length > 0 && !pending.instance_name) {
+      fetchLiveInstances(configName);
+    }
+  }, [loadingCfg, configName]);
+
+  function submit(e) {
+    e.preventDefault();
+    onConfirm({
+      config_name: configName.trim() || null,
+      instance_name: instanceName.trim() || null,
+      schema_name: schemaName.trim() || null,
+      only_if_changed: onlyIfChanged,
+      no_cache: noCache,
+      generate_ai_docs: genAi,
+      export_markdown: exportMd,
+      export_okf: exportOkf,
+      preformat,
+      level: pending.level || null,
+    });
+  }
+
   return (
     <div className="scan-backdrop" onClick={onCancel}>
-      <div className="scan-modal" onClick={e => e.stopPropagation()}>
-        <div className="scan-modal-title">Start scan</div>
-        <div className="scan-modal-scope">Scope: {scope}</div>
+      <form className="scan-modal" onSubmit={submit} onClick={e => e.stopPropagation()}>
+        <div className="scan-modal-title">Start DB Scan</div>
+        <div className="scan-modal-scope">
+          Introspect configured databases asynchronously via <code>worker</code>. Leave fields blank to scan all at that level.
+        </div>
+
+        <RedisOfflineAlert redisOffline={redisOffline} />
+
+        {!loadingCfg && liveConfigs.length === 0 && (
+          <div className="alert alert-warn" style={{margin:'0 0 12px 0'}}>
+            ⚠ No active DB targets configured in the API. Check <code>DB_TARGETS</code> in <code>services/api/.env</code> (or <code>irides.yaml</code>).
+          </div>
+        )}
+        {liveErr && (
+          <div className="alert alert-err" style={{margin:'0 0 12px 0'}}>✗ {liveErr}</div>
+        )}
+
+        <div className="scan-modal-field">
+          <label>Target Configuration ({loadingCfg ? 'loading…' : `${liveConfigs.length} active`})</label>
+          <select className="scan-modal-input" value={configName} onChange={e => setConfigName(e.target.value)}>
+            <option value="">All configured targets</option>
+            {liveConfigs.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </div>
+
+        <div className="scan-modal-field">
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+            <label>Instance (optional)</label>
+            <button type="button" className="btn btn-ghost btn-sm" style={{padding:'1px 6px',fontSize:11}}
+              onClick={() => fetchLiveInstances(configName)} disabled={loadingInst}>
+              {loadingInst ? 'Loading…' : '↻ Load live'}
+            </button>
+          </div>
+          <input className="scan-modal-input" type="text" list="irides-scan-inst-list"
+            value={instanceName} onChange={e => setInstanceName(e.target.value)}
+            placeholder="All instances (or pick/type host)" />
+          <datalist id="irides-scan-inst-list">
+            {liveInsts.map(i => <option key={i} value={i} />)}
+          </datalist>
+        </div>
+
+        <div className="scan-modal-field">
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+            <label>Schema / Database (optional)</label>
+            <button type="button" className="btn btn-ghost btn-sm" style={{padding:'1px 6px',fontSize:11}}
+              onClick={() => fetchLiveSchemas(configName, instanceName)} disabled={loadingSch}>
+              {loadingSch ? 'Loading…' : '↻ Load live'}
+            </button>
+          </div>
+          <input className="scan-modal-input" type="text" list="irides-scan-sch-list"
+            value={schemaName} onChange={e => setSchemaName(e.target.value)}
+            placeholder="All schemas/databases" />
+          <datalist id="irides-scan-sch-list">
+            {liveSchemas.map(s => <option key={s} value={s} />)}
+          </datalist>
+        </div>
+
+        <label className="scan-modal-opt">
+          <input type="checkbox" checked={onlyIfChanged} onChange={e => setOnlyIfChanged(e.target.checked)} />
+          <div>
+            <div className="scan-modal-opt-label">Only if changed</div>
+            <div className="scan-modal-opt-note">Skip rewriting unchanged schemas and preserve timestamps</div>
+          </div>
+        </label>
+        <label className="scan-modal-opt">
+          <input type="checkbox" checked={noCache} onChange={e => setNoCache(e.target.checked)} />
+          <div>
+            <div className="scan-modal-opt-label">Bypass Redis cache (no-cache)</div>
+            <div className="scan-modal-opt-note">Force fresh database introspection instead of cached results</div>
+          </div>
+        </label>
         <label className="scan-modal-opt">
           <input type="checkbox" checked={genAi} onChange={e => setGenAi(e.target.checked)} />
           <div>
@@ -383,53 +1195,246 @@ function ScanModal({ pending, onConfirm, onCancel }) {
           </div>
         </label>
         <div className="scan-modal-actions">
-          <button className="btn btn-ghost" onClick={onCancel}>Cancel</button>
-          <button className="btn btn-primary" onClick={() => onConfirm(genAi, exportMd, exportOkf, preformat)}>Start scan</button>
+          <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
+          <button type="submit" className="btn btn-primary">Start scan</button>
         </div>
-      </div>
+      </form>
+    </div>
+  );
+}
+
+function PrismModal({ redisOffline, onConfirm, onCancel }) {
+  const [pathsText, setPathsText] = useState('.');
+  const [mode, setMode]           = useState('auto');
+  const [only, setOnly]           = useState('all');
+  const [useAi, setUseAi]         = useState(false);
+  const [openPr, setOpenPr]       = useState(false);
+  const [dryRun, setDryRun]       = useState(false);
+
+  function submit(e) {
+    e.preventDefault();
+    const paths = pathsText.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
+    if (!paths.length) return;
+    onConfirm({ paths, mode, only, use_ai: useAi, open_pr: openPr, dry_run: dryRun });
+  }
+
+  return (
+    <div className="scan-backdrop" onClick={onCancel}>
+      <form className="scan-modal" onSubmit={submit} onClick={e => e.stopPropagation()}>
+        <div className="scan-modal-title">Run Prism Discovery</div>
+        <div className="scan-modal-scope">Scan local folders, monorepos, or Git URLs via <code>worker_prism</code>.</div>
+        <RedisOfflineAlert redisOffline={redisOffline} />
+        <div className="scan-modal-field">
+          <label>Paths or Git URLs (comma or newline separated)</label>
+          <input className="scan-modal-input" type="text" value={pathsText}
+            onChange={e => setPathsText(e.target.value)} placeholder="/app/examples/sqlite_demo, https://github.com/..." required />
+        </div>
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>
+          <div className="scan-modal-field">
+            <label>Mode</label>
+            <select className="scan-modal-input" value={mode} onChange={e => setMode(e.target.value)}>
+              <option value="auto">auto</option>
+              <option value="single">single</option>
+              <option value="monorepo">monorepo</option>
+            </select>
+          </div>
+          <div className="scan-modal-field">
+            <label>Output Scope</label>
+            <select className="scan-modal-input" value={only} onChange={e => setOnly(e.target.value)}>
+              <option value="all">all (database + tech)</option>
+              <option value="database">database only</option>
+              <option value="technology">technology only</option>
+            </select>
+          </div>
+        </div>
+        <label className="scan-modal-opt">
+          <input type="checkbox" checked={useAi} onChange={e => setUseAi(e.target.checked)} />
+          <div>
+            <div className="scan-modal-opt-label">AI Refinement (--use-ai)</div>
+            <div className="scan-modal-opt-note">Optional 2-stage LiteLLM refinement when API key is configured</div>
+          </div>
+        </label>
+        <label className="scan-modal-opt">
+          <input type="checkbox" checked={openPr} onChange={e => setOpenPr(e.target.checked)} />
+          <div>
+            <div className="scan-modal-opt-label">Open / Update Pull Request (--open-pr)</div>
+            <div className="scan-modal-opt-note">Requires GITHUB_TOKEN / GITLAB_TOKEN in worker_prism</div>
+          </div>
+        </label>
+        <label className="scan-modal-opt">
+          <input type="checkbox" checked={dryRun} onChange={e => setDryRun(e.target.checked)} />
+          <div>
+            <div className="scan-modal-opt-label">Dry Run</div>
+            <div className="scan-modal-opt-note">Preview discovery without writing files or opening PRs</div>
+          </div>
+        </label>
+        <div className="scan-modal-actions">
+          <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
+          <button type="submit" className="btn btn-primary">Enqueue Prism</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function EnrichModal({ defaultConfig, defaultInstance, redisOffline, onConfirm, onCancel }) {
+  const [configName, setConfigName]     = useState(defaultConfig || '');
+  const [instanceName, setInstanceName] = useState(defaultInstance || '');
+  const [useAi, setUseAi]               = useState(false);
+  const [dryRun, setDryRun]             = useState(false);
+
+  function submit(e) {
+    e.preventDefault();
+    const payload = {
+      use_ai: useAi,
+      dry_run: dryRun,
+      include_database: true,
+      include_prism_docs: true,
+      export_markdown: true,
+      export_okf: true,
+      preformat: true,
+    };
+    if (configName.trim()) payload.config_name = configName.trim();
+    if (instanceName.trim()) payload.instance_name = instanceName.trim();
+    onConfirm(payload);
+  }
+
+  return (
+    <div className="scan-backdrop" onClick={onCancel}>
+      <form className="scan-modal" onSubmit={submit} onClick={e => e.stopPropagation()}>
+        <div className="scan-modal-title">Run Catalog Enrichment</div>
+        <div className="scan-modal-scope">Link PK/FK wikilinks, correlate <code>database.md</code> docs, and update Markdown/OKF via <code>worker_enrichment</code>.</div>
+        <RedisOfflineAlert redisOffline={redisOffline} />
+        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>
+          <div className="scan-modal-field">
+            <label>Target Config (optional)</label>
+            <input className="scan-modal-input" type="text" value={configName}
+              onChange={e => setConfigName(e.target.value)} placeholder="All configs" />
+          </div>
+          <div className="scan-modal-field">
+            <label>Instance (optional)</label>
+            <input className="scan-modal-input" type="text" value={instanceName}
+              onChange={e => setInstanceName(e.target.value)} placeholder="All instances" />
+          </div>
+        </div>
+        <label className="scan-modal-opt">
+          <input type="checkbox" checked={useAi} onChange={e => setUseAi(e.target.checked)} />
+          <div>
+            <div className="scan-modal-opt-label">AI Inference & TL;DR (--use-ai)</div>
+            <div className="scan-modal-opt-note">Discover implicit PK/FKs, missed links, and generate concise TL;DRs</div>
+          </div>
+        </label>
+        <label className="scan-modal-opt">
+          <input type="checkbox" checked={dryRun} onChange={e => setDryRun(e.target.checked)} />
+          <div>
+            <div className="scan-modal-opt-label">Dry Run</div>
+            <div className="scan-modal-opt-note">Compute wikilinks and report without modifying catalog files</div>
+          </div>
+        </label>
+        <div className="scan-modal-actions">
+          <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
+          <button type="submit" className="btn btn-primary">Enqueue Enrichment</button>
+        </div>
+      </form>
     </div>
   );
 }
 
 // ── EmptyState ────────────────────────────────────────────────────────────────
 
-function EmptyState({ inst, db }) {
-  const [icon, msg] = !inst ? ['🗂', 'Select an instance to get started']
-    : !db ? ['🗄', 'Select a database']
-    : ['📋', 'Select a table to view its metadata'];
-  return <div className="empty"><div className="empty-icon">{icon}</div><div className="empty-text">{msg}</div></div>;
+function EmptyState({ sidebarTab, inst, db, prismCount, hasOkfIndex, onOpenIndex, onOpenGraph, onSwitchPrism, onNewDbScan, onNewPrism }) {
+  if (sidebarTab === 'prism') {
+    return (
+      <div className="empty">
+        <div className="empty-icon">◈</div>
+        <div className="empty-text">
+          {prismCount > 0
+            ? 'Select a Prism overview document on the left to inspect its database.md or technology.md.'
+            : 'No Prism overview documents found yet. Run Prism Discovery to scan a repository.'}
+        </div>
+        <div className="empty-actions">
+          <button className="btn btn-primary" onClick={onNewPrism}>▶ Run Prism Scan</button>
+          {hasOkfIndex && <button className="btn btn-secondary" onClick={onOpenIndex}>📚 Open OKF Index</button>}
+          <button className="btn btn-secondary" onClick={onOpenGraph}>🕸 Explore Graph</button>
+        </div>
+      </div>
+    );
+  }
+  const [icon, msg] = !inst
+    ? ['🗂', 'Select an instance on the left, launch a new DB Scan, or browse Prism docs']
+    : !db
+    ? ['🗄', 'Select a database schema']
+    : ['📋', 'Select a table to view its Markdown, OKF v0.2, or JSON'];
+  return (
+    <div className="empty">
+      <div className="empty-icon">{icon}</div>
+      <div className="empty-text">{msg}</div>
+      {!inst && (
+        <div className="empty-actions">
+          <button className="btn btn-primary" onClick={onNewDbScan}>▷ New DB Scan</button>
+          <button className="btn btn-secondary" onClick={onNewPrism}>▶ Run Prism</button>
+          {hasOkfIndex && <button className="btn btn-secondary" onClick={onOpenIndex}>📚 OKF Catalog Index</button>}
+          {prismCount > 0 && <button className="btn btn-secondary" onClick={onSwitchPrism}>◈ Browse Prism ({prismCount})</button>}
+          <button className="btn btn-secondary" onClick={onOpenGraph}>🕸 Open Wikilink Graph</button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 // ── App ───────────────────────────────────────────────────────────────────────
 
 function App() {
-  const [theme, setTheme] = useState(getInitialTheme);
-  const [apiKey, setApiKey] = useState(getInitialApiKey);
-  const [keyInput, setKeyInput] = useState(getInitialApiKey);
+  const [theme, setTheme]             = useState(getInitialTheme);
+  const [apiKey, setApiKey]           = useState(getInitialApiKey);
+  const [keyInput, setKeyInput]       = useState(getInitialApiKey);
   const [showKeyPrompt, setShowKeyPrompt] = useState(false);
-  const [configs,   setConfigs]   = useState([]);
-  const [selConfig, setSelConfig] = useState('');
-  const [ambiguousConfigs, setAmbiguousConfigs] = useState([]);
-  const [instances, setInstances] = useState([]);
-  const [databases, setDatabases] = useState([]);
-  const [tables,    setTables]    = useState([]);
-  const [selInst,   setSelInst]   = useState(null);
-  const [selDb,     setSelDb]     = useState(null);
-  const [selTbl,    setSelTbl]    = useState(null);
-  const [detail,    setDetail]    = useState(null);
-  const [filters,   setFilters]   = useState({ inst: '', db: '', tbl: '' });
-  const [loading,   setLoading]   = useState({ inst: false, db: false, tbl: false, detail: false });
-  const [errors,    setErrors]    = useState({ inst: null, db: null, tbl: null });
 
-  // Scan state: { jobId, status, level, result_count, error } | null
-  const [activeScan,   setActiveScan]   = useState(null);
+  const [mainMode, setMainMode]       = useState('explorer'); // explorer | graph | search
+  const [sidebarTab, setSidebarTab]   = useState('database'); // database | prism
+  const [headerQuery, setHeaderQuery] = useState('');
+  const headerSearchRef = useRef(null);
+
+  // DB sidebar drill-down state
+  const [configs, setConfigs]         = useState([]);
+  const [selConfig, setSelConfig]     = useState('');
+  const [ambiguousConfigs, setAmbiguousConfigs] = useState([]);
+  const [instances, setInstances]     = useState([]);
+  const [databases, setDatabases]     = useState([]);
+  const [tables, setTables]           = useState([]);
+  const [selInst, setSelInst]         = useState(null);
+  const [selDb, setSelDb]             = useState(null);
+  const [selTbl, setSelTbl]           = useState(null);
+  const [filters, setFilters]         = useState({ inst: '', db: '', tbl: '', prism: '' });
+  const [loading, setLoading]         = useState({ inst: false, db: false, tbl: false, detail: false, catalog: false, graph: false });
+  const [errors, setErrors]           = useState({ inst: null, db: null, tbl: null });
+
+  // Unified catalog, document, and graph state
+  const [catalogItems, setCatalogItems] = useState([]);
+  const [hasOkfIndex, setHasOkfIndex]   = useState(false);
+  const [activeDoc, setActiveDoc]       = useState(null);
+  const [activeDocId, setActiveDocId]   = useState(null);
+  const [graphData, setGraphData]       = useState(null);
+  const [includeStructure, setIncludeStructure] = useState(false);
+  const [localFocusId, setLocalFocusId] = useState(null);
+  const [localDepth, setLocalDepth]     = useState(1);
+
+  // Jobs & Redis status state
+  const [redisStatus, setRedisStatus]   = useState(null);
+  const [dismissRedisBanner, setDismissRedisBanner] = useState(false);
+  const [activeJob, setActiveJob]       = useState(null);
   const [scanningInst, setScanningInst] = useState(false);
-  const [scanningDb,   setScanningDb]   = useState(false);
-  const [pendingScan,  setPendingScan]  = useState(null); // { instance_name, schema_name, level }
+  const [scanningDb, setScanningDb]     = useState(false);
+  const [pendingScan, setPendingScan]   = useState(null);
+  const [showPrismModal, setShowPrismModal]   = useState(false);
+  const [showEnrichModal, setShowEnrichModal] = useState(false);
   const pollRef = useRef(null);
 
   const setLoad = (k, v) => setLoading(l => ({ ...l, [k]: v }));
   const setErr  = (k, v) => setErrors(e  => ({ ...e, [k]: v }));
+
+  const prismItems = useMemo(() => catalogItems.filter(i => i.kind === 'prism'), [catalogItems]);
+  const dbItems    = useMemo(() => catalogItems.filter(i => i.kind === 'database'), [catalogItems]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -442,67 +1447,32 @@ function App() {
     return () => window.removeEventListener('irides:unauthorized', onUnauth);
   }, []);
 
-  function saveApiKey(e) {
-    if (e) e.preventDefault();
-    const trimmed = keyInput.trim();
-    try {
-      if (trimmed) localStorage.setItem('irides_api_key', trimmed);
-      else localStorage.removeItem('irides_api_key');
-    } catch {}
-    setApiKey(trimmed);
-    setShowKeyPrompt(false);
-    loadConfigs();
-    loadInstances(selConfig);
-  }
-
-  // ── Poll scan job ──────────────────────────────────────────────────────────
-
   useEffect(() => {
-    if (!activeScan?.jobId) return;
-    const terminal = ['completed', 'partial', 'failed'];
-    if (terminal.includes(activeScan.status)) { clearInterval(pollRef.current); return; }
+    const onKeyDown = (e) => {
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      const inInput = tag === 'input' || tag === 'textarea' || tag === 'select';
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        headerSearchRef.current?.focus();
+      } else if (e.key === '/' && !inInput) {
+        e.preventDefault();
+        headerSearchRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
-    pollRef.current = setInterval(async () => {
-      try {
-        const data = await apiFetch(`/scan/${activeScan.jobId}`);
-        setActiveScan(s => ({ ...s, status: data.status, result_count: data.result_count, error: data.error }));
-        if (terminal.includes(data.status)) {
-          clearInterval(pollRef.current);
-          setScanningInst(false); setScanningDb(false);
-        }
-      } catch { clearInterval(pollRef.current); setScanningInst(false); setScanningDb(false); }
-    }, POLL_MS);
+  // ── Data loaders ───────────────────────────────────────────────────────────
 
-    return () => clearInterval(pollRef.current);
-  }, [activeScan?.jobId]);
-
-  // ── Scan triggers ──────────────────────────────────────────────────────────
-
-  async function triggerScan(instance_name, schema_name, level, generate_ai_docs = false, exportMd = true, exportOkf = true, preformat = true) {
-    const setScanning = level === 'inst' ? setScanningInst : setScanningDb;
-    setScanning(true);
-    setActiveScan({ jobId: null, status: 'pending', level, result_count: null, error: null });
-    try {
-      const payload = {
-        instance_name,
-        generate_ai_docs,
-        save_metadata: true,
-        export_options: {
-          formats: [exportMd && 'markdown', exportOkf && 'okf'].filter(Boolean),
-          preformat,
-        },
-      };
-      if (selConfig) payload.config_name = selConfig;
-      if (schema_name) payload.schema_name = schema_name;
-      const data = await apiPost('/scan', payload);
-      setActiveScan(s => ({ ...s, jobId: data.job_id, status: data.status }));
-    } catch (e) {
-      setActiveScan(s => ({ ...s, status: 'failed', error: e.message }));
-      setScanning(false);
-    }
+  function loadRedisStatus() {
+    apiFetch('/status')
+      .then(d => {
+        setRedisStatus(d?.redis || null);
+        if (d?.redis?.available) setDismissRedisBanner(false);
+      })
+      .catch(() => {});
   }
-
-  // ── Data loading ───────────────────────────────────────────────────────────
 
   function loadConfigs() {
     apiFetch('/metadata/_configs')
@@ -519,21 +1489,196 @@ function App() {
       .finally(() => setLoad('inst', false));
   }
 
+  function loadCatalogItems(cfgOverride = selConfig) {
+    setLoad('catalog', true);
+    const cfgQuery = cfgOverride ? `?config_name=${encodeURIComponent(cfgOverride)}` : '';
+    return apiFetch(`/catalog/items${cfgQuery}`)
+      .then(d => {
+        setCatalogItems(d.items || []);
+        setHasOkfIndex(Boolean(d.has_okf_index));
+        return d.items || [];
+      })
+      .catch(() => [])
+      .finally(() => setLoad('catalog', false));
+  }
+
+  const loadGraph = useCallback((structureOverride = includeStructure, cfgOverride = selConfig) => {
+    setLoad('graph', true);
+    const params = new URLSearchParams();
+    if (structureOverride) params.set('include_structure', 'true');
+    if (cfgOverride) params.set('config_name', cfgOverride);
+    const qs = params.toString();
+    return apiFetch(`/catalog/graph${qs ? '?' + qs : ''}`)
+      .then(d => setGraphData(d))
+      .catch(() => {})
+      .finally(() => setLoad('graph', false));
+  }, [includeStructure, selConfig]);
+
+  const openDocument = useCallback((docId, { switchToExplorer = true } = {}) => {
+    if (!docId) return;
+    setActiveDocId(docId);
+    setAmbiguousConfigs([]);
+    if (switchToExplorer) setMainMode('explorer');
+    if (docId.startsWith('prism/')) setSidebarTab('prism');
+    else if (docId.startsWith('database/')) setSidebarTab('database');
+
+    setLoad('detail', true);
+    apiFetch(`/catalog/doc?id=${encodeURIComponent(docId)}`)
+      .then(doc => {
+        setActiveDoc(doc);
+        if (doc.kind === 'database' && doc.metadata) {
+          setSelInst(doc.metadata.instance_name || null);
+          setSelDb(doc.metadata.schema_name || null);
+          setSelTbl(doc.metadata.table_name || null);
+        } else if (doc.kind !== 'database') {
+          setSelTbl(null);
+        }
+      })
+      .catch(e => {
+        setErr('tbl', e.message);
+      })
+      .finally(() => setLoad('detail', false));
+  }, []);
+
   useEffect(() => {
+    loadRedisStatus();
     loadConfigs();
     loadInstances('');
+    loadCatalogItems('');
   }, []);
+
+  useEffect(() => {
+    if (mainMode === 'graph' && !graphData) {
+      loadGraph(includeStructure, selConfig);
+    }
+  }, [mainMode]);
+
+  function refreshAll() {
+    loadRedisStatus();
+    loadConfigs();
+    loadInstances(selConfig);
+    loadCatalogItems(selConfig);
+    if (mainMode === 'graph' || graphData) loadGraph(includeStructure, selConfig);
+    if (activeDocId) openDocument(activeDocId, { switchToExplorer: false });
+  }
+
+  function saveApiKey(e) {
+    if (e) e.preventDefault();
+    const trimmed = keyInput.trim();
+    try {
+      if (trimmed) localStorage.setItem('irides_api_key', trimmed);
+      else localStorage.removeItem('irides_api_key');
+    } catch {}
+    setApiKey(trimmed);
+    setShowKeyPrompt(false);
+    refreshAll();
+  }
+
+  // ── Poll active async job (DB scan / Prism / Enrichment) ───────────────────
+
+  useEffect(() => {
+    if (!activeJob?.jobId) return;
+    const terminal = ['completed', 'partial', 'failed'];
+    if (terminal.includes(activeJob.status)) {
+      clearInterval(pollRef.current);
+      return;
+    }
+
+    const endpoint =
+      activeJob.kind === 'prism'
+        ? `/prism/scan/${activeJob.jobId}`
+        : activeJob.kind === 'enrich'
+        ? `/enrichment/run/${activeJob.jobId}`
+        : `/scan/${activeJob.jobId}`;
+
+    pollRef.current = setInterval(async () => {
+      try {
+        const data = await apiFetch(endpoint);
+        const count = data.result_count ?? data.processed_count ?? null;
+        setActiveJob(s => ({ ...s, status: data.status, result_count: count, error: data.error }));
+        if (terminal.includes(data.status)) {
+          clearInterval(pollRef.current);
+          setScanningInst(false);
+          setScanningDb(false);
+          loadConfigs();
+          loadInstances(selConfig);
+          loadCatalogItems(selConfig);
+          if (graphData || mainMode === 'graph') loadGraph(includeStructure, selConfig);
+          if (activeDocId) openDocument(activeDocId, { switchToExplorer: false });
+        }
+      } catch {
+        clearInterval(pollRef.current);
+        setScanningInst(false);
+        setScanningDb(false);
+      }
+    }, POLL_MS);
+
+    return () => clearInterval(pollRef.current);
+  }, [activeJob?.jobId, activeJob?.kind]);
+
+  // ── Job triggers ───────────────────────────────────────────────────────────
+
+  async function triggerScan(opts) {
+    const level = opts.level || null;
+    const setScanning = level === 'inst' ? setScanningInst : level === 'db' ? setScanningDb : null;
+    if (setScanning) setScanning(true);
+    setActiveJob({ kind: 'scan', jobId: null, status: 'pending', result_count: null, error: null });
+    try {
+      const payload = {
+        generate_ai_docs: Boolean(opts.generate_ai_docs),
+        save_metadata: true,
+        only_if_changed: Boolean(opts.only_if_changed),
+        export_options: {
+          formats: [opts.export_markdown && 'markdown', opts.export_okf && 'okf'].filter(Boolean),
+          preformat: opts.preformat !== false,
+        },
+      };
+      if (opts.config_name) payload.config_name = opts.config_name;
+      if (opts.instance_name) payload.instance_name = opts.instance_name;
+      if (opts.schema_name) payload.schema_name = opts.schema_name;
+      const hdrs = opts.no_cache ? { 'no-cache': 'true' } : {};
+      const data = await apiPost('/scan', payload, hdrs);
+      setActiveJob(s => ({ ...s, jobId: data.job_id, status: data.status }));
+    } catch (e) {
+      setActiveJob(s => ({ ...s, status: 'failed', error: e.message }));
+      if (setScanning) setScanning(false);
+    }
+  }
+
+  async function triggerPrism(payload) {
+    setActiveJob({ kind: 'prism', jobId: null, status: 'pending', result_count: null, error: null });
+    try {
+      const data = await apiPost('/prism/scan', payload);
+      setActiveJob(s => ({ ...s, jobId: data.job_id, status: data.status }));
+    } catch (e) {
+      setActiveJob(s => ({ ...s, status: 'failed', error: e.message }));
+    }
+  }
+
+  async function triggerEnrich(payload) {
+    setActiveJob({ kind: 'enrich', jobId: null, status: 'pending', result_count: null, error: null });
+    try {
+      const data = await apiPost('/enrichment/run', payload);
+      setActiveJob(s => ({ ...s, jobId: data.job_id, status: data.status }));
+    } catch (e) {
+      setActiveJob(s => ({ ...s, status: 'failed', error: e.message }));
+    }
+  }
+
+  // ── DB Sidebar navigation ──────────────────────────────────────────────────
 
   function changeConfig(nextCfg) {
     setSelConfig(nextCfg);
-    setSelInst(null); setSelDb(null); setSelTbl(null); setDetail(null);
+    setSelInst(null); setSelDb(null); setSelTbl(null);
     setAmbiguousConfigs([]);
     setDatabases([]); setTables([]);
     loadInstances(nextCfg);
+    loadCatalogItems(nextCfg);
+    if (mainMode === 'graph' || graphData) loadGraph(includeStructure, nextCfg);
   }
 
   function selectInstance(inst) {
-    setSelInst(inst); setSelDb(null); setSelTbl(null); setDetail(null);
+    setSelInst(inst); setSelDb(null); setSelTbl(null);
     setAmbiguousConfigs([]);
     setDatabases([]); setTables([]);
     setFilters(f => ({ ...f, db: '', tbl: '' }));
@@ -546,7 +1691,7 @@ function App() {
   }
 
   function selectDatabase(db) {
-    setSelDb(db); setSelTbl(null); setDetail(null); setTables([]);
+    setSelDb(db); setSelTbl(null); setTables([]);
     setAmbiguousConfigs([]);
     setFilters(f => ({ ...f, tbl: '' }));
     setLoad('tbl', true); setErr('tbl', null);
@@ -558,13 +1703,55 @@ function App() {
   }
 
   function selectTable(tbl, cfgOverride = selConfig) {
-    setSelTbl(tbl); setDetail(null); setErr('tbl', null); setAmbiguousConfigs([]);
+    setSelTbl(tbl); setErr('tbl', null); setAmbiguousConfigs([]);
     setLoad('detail', true);
     const cfgQuery = cfgOverride ? `?config_name=${encodeURIComponent(cfgOverride)}` : '';
     apiFetch(`/metadata/${encodeURIComponent(selInst)}/${encodeURIComponent(selDb)}/${encodeURIComponent(tbl)}${cfgQuery}`)
-      .then(d => setDetail(d))
+      .then(meta => {
+        const match = catalogItems.find(
+          it => it.kind === 'database' &&
+            it.config_name === meta.config_name &&
+            it.instance_name === meta.instance_name &&
+            it.schema_name === meta.schema_name &&
+            it.table_name === meta.table_name
+        );
+        if (match) {
+          openDocument(match.doc_id);
+        } else {
+          // Fallback if catalogItems has not refreshed yet
+          loadCatalogItems(selConfig).then(fresh => {
+            const found = fresh.find(
+              it => it.kind === 'database' &&
+                it.config_name === meta.config_name &&
+                it.instance_name === meta.instance_name &&
+                it.schema_name === meta.schema_name &&
+                it.table_name === meta.table_name
+            );
+            if (found) {
+              openDocument(found.doc_id);
+            } else {
+              setActiveDoc({
+                doc_id: `database/${meta.config_name}/${meta.instance_name}/${meta.schema_name}/${meta.table_name}`,
+                kind: 'database',
+                title: `${meta.schema_name}.${meta.table_name}`,
+                subtitle: `${meta.config_name} · ${meta.instance_name}`,
+                metadata: meta,
+                markdown: null,
+                markdown_source: 'missing',
+                okf: null,
+                okf_source: 'missing',
+                wikilinks: [],
+                backlinks: [],
+                enrichment: meta.enrichment || null,
+                updated_at: meta.updated_at,
+              });
+              setLoad('detail', false);
+            }
+          });
+        }
+      })
       .catch(e => {
-        setDetail(null);
+        setActiveDoc(null);
         setErr('tbl', e.message);
         if (e.status === 409) {
           const match = /\[([^\]]+)\]/.exec(e.message || '');
@@ -575,27 +1762,76 @@ function App() {
             setAmbiguousConfigs(configs);
           }
         }
-      })
-      .finally(() => setLoad('detail', false));
+        setLoad('detail', false);
+      });
   }
 
-  function clearInstance() { setSelInst(null); setSelDb(null); setSelTbl(null); setDetail(null); setAmbiguousConfigs([]); setDatabases([]); setTables([]); }
-  function clearDatabase()  { setSelDb(null); setSelTbl(null); setDetail(null); setAmbiguousConfigs([]); setTables([]); }
+  function handleOpenLocalGraph(docId) {
+    setLocalFocusId(docId);
+    setLocalDepth(1);
+    setMainMode('graph');
+    loadGraph(includeStructure, selConfig);
+  }
+
+  function handleToggleStructure(nextVal) {
+    setIncludeStructure(nextVal);
+    loadGraph(nextVal, selConfig);
+  }
+
+  function handleHeaderSearchChange(val) {
+    setHeaderQuery(val);
+    if (val.trim() && mainMode !== 'search') {
+      setMainMode('search');
+    }
+  }
 
   return (
     <div className="app-shell">
       <header className="hdr">
-        <span className="hdr-logo">I</span>
-        <span className="hdr-title">Irides<span className="hdr-subtitle">Knowledge explorer</span></span>
-        {selInst && <><div className="hdr-divider"/><Breadcrumb inst={selInst} db={selDb} tbl={selTbl} onInst={clearInstance} onDb={clearDatabase}/></>}
+        <div className="hdr-brand" onClick={() => setMainMode('explorer')}>
+          <span className="hdr-logo">I</span>
+          <span className="hdr-title">Irides<span className="hdr-subtitle">Knowledge Explorer</span></span>
+        </div>
+
+        <nav className="hdr-nav" aria-label="Primary view">
+          <button className={`hdr-tab${mainMode === 'explorer' ? ' hdr-tab--on' : ''}`}
+            onClick={() => setMainMode('explorer')}>
+            📖 Explorer
+          </button>
+          <button className={`hdr-tab${mainMode === 'graph' ? ' hdr-tab--on' : ''}`}
+            onClick={() => { setMainMode('graph'); if (!graphData) loadGraph(includeStructure, selConfig); }}>
+            🕸 Graph
+          </button>
+          <button className={`hdr-tab${mainMode === 'search' ? ' hdr-tab--on' : ''}`}
+            onClick={() => setMainMode('search')}>
+            ⌕ Search
+          </button>
+        </nav>
+
+        <div className="hdr-search">
+          <span className="hdr-search-icon">⌕</span>
+          <input ref={headerSearchRef} className="hdr-search-input" type="text"
+            value={headerQuery}
+            onChange={e => handleHeaderSearchChange(e.target.value)}
+            onFocus={() => { if (headerQuery.trim()) setMainMode('search'); }}
+            onKeyDown={e => { if (e.key === 'Enter') setMainMode('search'); }}
+            placeholder="Search catalog…" />
+          <span className="hdr-search-kbd">/</span>
+        </div>
+
         <div className="hdr-tools">
-          <select
-            className="hdr-refresh"
-            value={selConfig}
+          <button className="hdr-refresh hdr-refresh--scan" onClick={() => setPendingScan({ config_name: selConfig, instance_name: selInst || '', schema_name: selDb || '', level: null })} title="Enqueue a new database scan">
+            ▷ DB Scan
+          </button>
+          <button className="hdr-refresh hdr-refresh--prism" onClick={() => setShowPrismModal(true)} title="Enqueue Prism repository discovery">
+            ▶ Prism
+          </button>
+          <button className="hdr-refresh hdr-refresh--enrich" onClick={() => setShowEnrichModal(true)} title="Enqueue Catalog Enrichment">
+            ✦ Enrich
+          </button>
+          <select className="hdr-select" value={selConfig}
             onChange={e => changeConfig(e.target.value)}
-            title="Filter by configuration target"
-            aria-label="Configuration target"
-          >
+            title="Filter by configuration target" aria-label="Configuration target">
             <option value="">All targets</option>
             {configs.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
@@ -606,74 +1842,190 @@ function App() {
             title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}>
             {theme === 'dark' ? '☀' : '☾'}
           </button>
-          <button className="hdr-refresh" onClick={() => { loadConfigs(); loadInstances(selConfig); }} title="Reload instances">
-            <span className={loading.inst ? 'spin' : ''}>↺</span><span>Refresh</span>
+          <button className="hdr-refresh" onClick={refreshAll} title="Reload catalog and graph">
+            <span className={loading.inst || loading.catalog ? 'spin' : ''}>↺</span><span>Refresh</span>
           </button>
         </div>
       </header>
+
       {showKeyPrompt && (
         <form onSubmit={saveApiKey} className="scan-bar" style={{display:'flex',gap:8,alignItems:'center',padding:'8px 16px'}}>
           <span>🔑 <strong>API Key required or configured:</strong></span>
-          <input
-            type="password"
-            className="srch-input"
-            style={{maxWidth:280}}
-            value={keyInput}
-            onChange={e => setKeyInput(e.target.value)}
-            placeholder="Enter X-API-Key…"
-          />
-          <button type="submit" className="btn btn-primary">Save key</button>
-          <button type="button" className="btn btn-ghost" onClick={() => setShowKeyPrompt(false)}>Cancel</button>
+          <input type="password" className="srch-input" style={{maxWidth:280}}
+            value={keyInput} onChange={e => setKeyInput(e.target.value)} placeholder="Enter X-API-Key…" />
+          <button type="submit" className="btn btn-primary btn-sm">Save key</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowKeyPrompt(false)}>Cancel</button>
         </form>
       )}
 
-      <div className="layout">
-        <aside className="sidebar">
-          <NavPanel title="Instances" icon="⬡"
-            items={instances} selected={selInst} onSelect={selectInstance}
-            filter={filters.inst} onFilter={v => setFilters(f => ({ ...f, inst: v }))}
-            loading={loading.inst} error={errors.inst}
-            scanLabel={`Scan instance ${selInst}`}
-            onScan={selInst ? () => setPendingScan({ instance_name: selInst, schema_name: null, level: 'inst' }) : null}
-            scanning={scanningInst} />
-          <NavPanel title="Databases" icon="▤"
-            items={databases} selected={selDb} onSelect={selectDatabase}
-            filter={filters.db} onFilter={v => setFilters(f => ({ ...f, db: v }))}
-            loading={loading.db} error={errors.db} disabled={!selInst}
-            scanLabel={`Scan database ${selDb}`}
-            onScan={selDb ? () => setPendingScan({ instance_name: selInst, schema_name: selDb, level: 'db' }) : null}
-            scanning={scanningDb} />
-          <NavPanel title="Tables" icon="▦"
-            items={tables} selected={selTbl} onSelect={t => selectTable(t, selConfig)}
-            filter={filters.tbl} onFilter={v => setFilters(f => ({ ...f, tbl: v }))}
-            loading={loading.tbl} error={errors.tbl} disabled={!selDb} />
-        </aside>
+      {redisStatus && !redisStatus.available && !dismissRedisBanner && (
+        <div className="scan-bar" style={{padding:'7px 16px',borderTop:'none',borderBottom:'1px solid var(--warn-bdr)'}}>
+          <span>⚠</span>
+          <span className="scan-bar-msg">
+            <strong>Redis offline ({redisStatus.host}:{redisStatus.port})</strong> — async jobs (DB Scan, Prism, Enrichment) are disabled until Redis is running:{' '}
+            <code>docker compose -f infra/docker-compose.infra.yml up -d</code>
+          </span>
+          <button className="scan-bar-dismiss" onClick={() => setDismissRedisBanner(true)} title="Dismiss">×</button>
+        </div>
+      )}
 
-        <main className="main">
-          {ambiguousConfigs.length > 0 && selTbl && !detail && (
-            <div className="alert alert-warn" style={{margin:16,display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
-              <span>⚠ Table <code>{selTbl}</code> exists in multiple targets. Choose one:</span>
-              {ambiguousConfigs.map(cfg => (
-                <button key={cfg} className="btn btn-secondary" onClick={() => selectTable(selTbl, cfg)}>
-                  ⚙ {cfg}
-                </button>
-              ))}
+      {mainMode === 'explorer' && (
+        <div className="layout">
+          <aside className="sidebar">
+            <div className="sidebar-tabs">
+              <button className={`sidebar-tab${sidebarTab === 'database' ? ' sidebar-tab--on' : ''}`}
+                onClick={() => setSidebarTab('database')}>
+                ⬡ Databases ({dbItems.length || instances.length})
+              </button>
+              <button className={`sidebar-tab${sidebarTab === 'prism' ? ' sidebar-tab--on' : ''}`}
+                onClick={() => setSidebarTab('prism')}>
+                ◈ Prism ({prismItems.length})
+              </button>
             </div>
-          )}
-          {selTbl && detail
-            ? <DetailPanel key={`${detail.config_name || selConfig}/${selInst}/${selDb}/${selTbl}`}
-                inst={selInst} db={selDb} tbl={selTbl}
-                detail={detail} onSaved={setDetail} />
-            : <EmptyState inst={selInst} db={selDb} />}
-          {loading.detail && !detail && <div className="overlay"><div className="loader" /> Loading…</div>}
-          <ScanStatusBar scan={activeScan} onDismiss={() => { setActiveScan(null); setScanningInst(false); setScanningDb(false); }} />
-        </main>
-      </div>
+
+            {sidebarTab === 'database' ? (
+              <>
+                <NavPanel title="Instances" icon="⬡"
+                  items={instances} selected={selInst} onSelect={selectInstance}
+                  filter={filters.inst} onFilter={v => setFilters(f => ({ ...f, inst: v }))}
+                  loading={loading.inst} error={errors.inst}
+                  scanLabel={`Scan instance ${selInst}`}
+                  onScan={selInst ? () => setPendingScan({ config_name: selConfig, instance_name: selInst, schema_name: '', level: 'inst' }) : null}
+                  scanning={scanningInst} />
+                <NavPanel title="Databases" icon="▤"
+                  items={databases} selected={selDb} onSelect={selectDatabase}
+                  filter={filters.db} onFilter={v => setFilters(f => ({ ...f, db: v }))}
+                  loading={loading.db} error={errors.db} disabled={!selInst}
+                  scanLabel={`Scan database ${selDb}`}
+                  onScan={selDb ? () => setPendingScan({ config_name: selConfig, instance_name: selInst, schema_name: selDb, level: 'db' }) : null}
+                  scanning={scanningDb} />
+                <NavPanel title="Tables" icon="▦"
+                  items={tables} selected={selTbl} onSelect={t => selectTable(t, selConfig)}
+                  filter={filters.tbl} onFilter={v => setFilters(f => ({ ...f, tbl: v }))}
+                  loading={loading.tbl} error={errors.tbl} disabled={!selDb} />
+              </>
+            ) : (
+              <PrismSidebarPanel
+                items={prismItems}
+                selectedDocId={activeDocId}
+                onSelectDoc={openDocument}
+                filter={filters.prism}
+                onFilter={v => setFilters(f => ({ ...f, prism: v }))}
+                loading={loading.catalog}
+              />
+            )}
+
+            {hasOkfIndex && (
+              <div className="sidebar-footer">
+                <button
+                  className={`btn btn-secondary sidebar-index-btn${activeDocId === 'index' ? ' btn-primary' : ''}`}
+                  style={activeDocId === 'index' ? {color:'#fff'} : undefined}
+                  onClick={() => openDocument('index')}
+                >
+                  📚 OKF Catalog Index
+                </button>
+              </div>
+            )}
+          </aside>
+
+          <main className="main">
+            {ambiguousConfigs.length > 0 && selTbl && !activeDoc && (
+              <div className="alert alert-warn" style={{margin:16,display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
+                <span>⚠ Table <code>{selTbl}</code> exists in multiple targets. Choose one:</span>
+                {ambiguousConfigs.map(cfg => (
+                  <button key={cfg} className="btn btn-secondary btn-sm" onClick={() => selectTable(selTbl, cfg)}>
+                    ⚙ {cfg}
+                  </button>
+                ))}
+              </div>
+            )}
+            {activeDoc ? (
+              <DocumentPanel
+                key={activeDoc.doc_id}
+                doc={activeDoc}
+                loadingDoc={loading.detail}
+                onOpenDoc={openDocument}
+                onOpenLocalGraph={handleOpenLocalGraph}
+                onSavedMetadata={updatedMeta => setActiveDoc(prev => prev ? { ...prev, metadata: updatedMeta } : prev)}
+                onReloadDoc={id => openDocument(id, { switchToExplorer: false })}
+              />
+            ) : (
+              <EmptyState
+                sidebarTab={sidebarTab}
+                inst={selInst}
+                db={selDb}
+                prismCount={prismItems.length}
+                hasOkfIndex={hasOkfIndex}
+                onOpenIndex={() => openDocument('index')}
+                onOpenGraph={() => { setMainMode('graph'); loadGraph(includeStructure, selConfig); }}
+                onSwitchPrism={() => setSidebarTab('prism')}
+                onNewDbScan={() => setPendingScan({ config_name: selConfig, instance_name: '', schema_name: '', level: null })}
+                onNewPrism={() => setShowPrismModal(true)}
+              />
+            )}
+            {loading.detail && !activeDoc && <div className="overlay"><div className="loader" /> Loading…</div>}
+          </main>
+        </div>
+      )}
+
+      {mainMode === 'graph' && (
+        <GraphView
+          graphData={graphData}
+          loading={loading.graph}
+          theme={theme}
+          localFocusId={localFocusId}
+          localDepth={localDepth}
+          includeStructure={includeStructure}
+          onToggleStructure={handleToggleStructure}
+          onSetLocalFocus={setLocalFocusId}
+          onSetLocalDepth={setLocalDepth}
+          onOpenDocument={id => openDocument(id, { switchToExplorer: true })}
+          onRefreshGraph={() => loadGraph(includeStructure, selConfig)}
+        />
+      )}
+
+      {mainMode === 'search' && (
+        <SearchView
+          query={headerQuery}
+          onQueryChange={setHeaderQuery}
+          selConfig={selConfig}
+          onOpenDoc={id => openDocument(id, { switchToExplorer: true })}
+          onShowInGraph={id => handleOpenLocalGraph(id)}
+        />
+      )}
+
+      <JobStatusBar
+        job={activeJob}
+        onDismiss={() => { setActiveJob(null); setScanningInst(false); setScanningDb(false); }}
+      />
+
       {pendingScan && (
         <ScanModal
           pending={pendingScan}
-          onConfirm={(genAi, exportMd, exportOkf, preformat) => { triggerScan(pendingScan.instance_name, pendingScan.schema_name, pendingScan.level, genAi, exportMd, exportOkf, preformat); setPendingScan(null); }}
+          redisOffline={Boolean(redisStatus && !redisStatus.available)}
+          onConfirm={opts => {
+            triggerScan(opts);
+            setPendingScan(null);
+          }}
           onCancel={() => setPendingScan(null)}
+        />
+      )}
+
+      {showPrismModal && (
+        <PrismModal
+          redisOffline={Boolean(redisStatus && !redisStatus.available)}
+          onConfirm={payload => { setShowPrismModal(false); triggerPrism(payload); }}
+          onCancel={() => setShowPrismModal(false)}
+        />
+      )}
+
+      {showEnrichModal && (
+        <EnrichModal
+          defaultConfig={selConfig}
+          defaultInstance={selInst}
+          redisOffline={Boolean(redisStatus && !redisStatus.available)}
+          onConfirm={payload => { setShowEnrichModal(false); triggerEnrich(payload); }}
+          onCancel={() => setShowEnrichModal(false)}
         />
       )}
     </div>
