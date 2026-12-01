@@ -40,6 +40,37 @@ irides enrich --use-ai
 irides enrich --dry-run
 ```
 
+## CLI Options Reference (`irides-enrichment` / `irides enrich`)
+
+| Flag / Argument | Description |
+|---|---|
+| `paths` *(positional)* | Optional standalone Markdown files or directories (including `database.md` files) |
+| `--metadata-dir` | Override `STORAGE_METADATA_DIR` for canonical Irides JSON catalog |
+| `--export-dir` | Override `STORAGE_EXPORT_DIR` for Markdown/OKF catalog exports |
+| `--config`, `--target` | Filter catalog DB tables by target config name |
+| `--instance` | Filter catalog DB tables by instance name |
+| `--no-database` | Skip enriching catalog/standalone DB table docs |
+| `--no-database-md` | Skip enriching Prism/standalone `database.md` docs |
+| `--use-ai` | Enable opt-in LLM inference for implicit PK/FKs, missed links, and TL;DR |
+| `--ai-model` | Override `LITELLM_MODEL` for enrichment AI pass |
+| `--dry-run` | Compute enrichment and wikilinks without modifying files |
+| `--no-export-markdown` | Disable derived Markdown export updates |
+| `--no-export-okf` | Disable derived OKF v0.2 export updates |
+| `--no-preformat` | Export full DB table metadata instead of essential deterministic records |
+
+## End-to-End Cycle (`describe` → `prism` → `enrich`)
+
+```bash
+export STORAGE_METADATA_DIR=/tmp/irides_demo/metadata
+export STORAGE_EXPORT_DIR=/tmp/irides_demo/exports
+
+python3 examples/sqlite_demo/setup_demo.py
+irides -c examples/sqlite_demo/irides.yaml describe --target demo_sqlite
+irides prism examples/sqlite_demo --output-dir /tmp/irides_demo/prism
+irides enrich --dry-run
+irides enrich
+```
+
 ## Python Plugin & Library Usage
 
 ```python
@@ -53,3 +84,7 @@ report = run_enrichment(EnrichmentOptions(use_ai=False))
 plugin = load_plugin("enrichment")
 report = plugin.run({"use_ai": False})
 ```
+
+## Async Platform Integration
+
+For asynchronous enrichment runs triggered via REST API (`POST /api/v1/enrichment/run`) or MCP (`enqueue_enrichment`), see [services/worker_enrichment/README.md](https://github.com/GianAndreaSechi/irides/blob/main/services/worker_enrichment/README.md), [services/api/README.md](https://github.com/GianAndreaSechi/irides/blob/main/services/api/README.md), and [infra/README.md](https://github.com/GianAndreaSechi/irides/blob/main/infra/README.md).

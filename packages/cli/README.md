@@ -1,6 +1,6 @@
-# Iride CLI
+# Irides CLI (`irides-cli`)
 
-Command-line interface for database introspection, built only on the `core` package and Python's standard library. It does not require FastAPI, MCP, or the Redis worker.
+Command-line interface for database introspection, repository discovery (`prism`), and catalog enrichment (`enrich`), built on `irides-core`. It does not require FastAPI, MCP, or the Redis worker.
 
 ## Structure
 
@@ -9,16 +9,22 @@ The CLI is organized by responsibility:
 - `irides_cli/presentation/`: command definitions and `argparse` parsing;
 - `irides_cli/controllers/`: maps command-line arguments to use cases;
 - `irides_cli/dto/`: immutable, typed request DTOs;
-- `irides_cli/services/`: live introspection and metadata operations using only `core`;
-- `irides_cli/plugins.py`: entry-point plugin loader (`irides.cli_plugins`) for satellite packages such as `irides-prism`;
+- `irides_cli/services/`: live introspection and metadata operations using `irides-core`;
+- `irides_cli/plugins.py`: entry-point plugin loader (`irides.cli_plugins`) for satellite packages such as `irides-prism` and `irides-enrichment`;
 - `irides_cli/main.py`: composition root, JSON serialization, and process-level error handling.
 
-## Local installation
+## Installation
 
 ```bash
-pip install -e ./packages/core -e ./packages/cli
-# With Redis cache support and Prism repository discovery plugin:
-pip install -e "./packages/core[redis]" -e "./packages/cli[prism]" -e ./packages/prism
+# Install from PyPI:
+pip install irides-cli
+# With Prism, Enrichment, and Redis support:
+pip install "irides-cli[prism]"
+pip install "irides-cli[enrichment]"
+pip install "irides-cli[all]"
+
+# Or editable install from this monorepo:
+pip install -e ./packages/core -e ./packages/cli -e ./packages/prism -e ./packages/enrichment
 ```
 
 ## Quickstart & Configuration
@@ -102,8 +108,8 @@ Available options for `describe`:
 - `--save-markdown`: legacy compatibility flag for Markdown export.
 
 Artifacts are persisted under `STORAGE_EXPORT_DIR` (default `storage/exports`):
-- `storage/exports/markdown/{config}/{instance}/{schema}/{table}.md`
-- `storage/exports/okf/catalog/{config}/{instance}/{schema}/{table}.md` (along with `storage/exports/okf/catalog/index.md`)
+- `storage/exports/markdown/database/{config}/{instance}/{schema}/{table}.md`
+- `storage/exports/okf/catalog/database/{config}/{instance}/{schema}/{table}.md` (along with `storage/exports/okf/catalog/index.md`)
 
 ## Metadata
 
@@ -137,7 +143,7 @@ irides prism ./my-repo --use-ai
 irides prism https://github.com/org/repo.git --open-pr --base-branch main
 ```
 
-See [prism/README.md](../prism/README.md) for details on the `managed_by: irides` ownership policy and `--output-dir` central vault structure.
+See [packages/prism/README.md](https://github.com/GianAndreaSechi/irides/blob/main/packages/prism/README.md) for details on the `managed_by: irides` ownership policy, Git PAT permissions, and `--output-dir` central vault structure.
 
 ## Catalog & Markdown Enrichment Plugin (`irides enrich`)
 
@@ -149,15 +155,40 @@ irides enrich ./examples/sqlite_demo --use-ai
 irides enrich --dry-run
 ```
 
-See [enrichment/README.md](../enrichment/README.md) for full details.
+See [packages/enrichment/README.md](https://github.com/GianAndreaSechi/irides/blob/main/packages/enrichment/README.md) for full details.
 
 ## Docker
 
-The CLI reads its configuration from `packages/cli/.env` and uses the shared Redis network. Start by copying `.env.example` as shown above and configure at least one `DB_TARGETS` entry.
+The CLI Docker Compose service reads its configuration from `packages/cli/.env` and attaches to the shared `irides-net` network (`docker compose -f infra/docker-compose.infra.yml up -d` or `docker network create irides-net`).
 
+### Tokens & Environment Variables
+Put `GITHUB_TOKEN`, `GITLAB_TOKEN`, `IRIDES_GIT_TOKEN`, `LITELLM_API_KEY`, and `DB_TARGETS` in **`packages/cli/.env`** (or pass `--env-file .env` to `docker compose` to use the repository root `.env`). Inside the container, `packages/cli/.env` is also mounted at `/app/cli/.env` (usable via `irides -e /app/cli/.env ...`).
+
+### One-Off Commands
 ```bash
-docker compose -f infra/docker-compose.infra.yml up -d
+docker compose -f packages/cli/docker-compose.yml build
 docker compose -f packages/cli/docker-compose.yml run --rm irides-cli configurations
-docker compose -f packages/cli/docker-compose.yml run --rm irides-cli tables --config sales_mysql --schema public
-docker compose -f packages/cli/docker-compose.yml run --rm irides-cli describe --config sales_mysql --schema public --table orders
+docker compose -f packages/cli/docker-compose.yml run --rm irides-cli -c /app/examples/sqlite_demo/irides.yaml describe --target demo_sqlite
+```
+
+### Keep Container Active (Persistent Dev Shell)
+Because `packages/cli/Dockerfile` sets `ENTRYPOINT ["irides"]`, override the entrypoint to keep a container running across `describe`, `prism`, and `enrich`:
+```bash
+# Start persistent container in background
+docker compose -f packages/cli/docker-compose.yml run -d --name irides-cli-dev --entrypoint sleep irides-cli infinity
+
+# Enter an interactive shell or run commands directly
+docker exec -it irides-cli-dev bash
+docker exec irides-cli-dev irides -c /app/examples/sqlite_demo/irides.yaml describe --target demo_sqlite
+docker exec irides-cli-dev irides prism /app/examples/sqlite_demo --output-dir /app/storage/prism
+docker exec irides-cli-dev irides enrich --dry-run
+docker exec irides-cli-dev irides enrich
+
+# Stop and remove when done
+docker rm -f irides-cli-dev
+```
+
+Or launch a temporary interactive shell that removes itself on exit:
+```bash
+docker compose -f packages/cli/docker-compose.yml run --rm --entrypoint bash irides-cli
 ```

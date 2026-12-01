@@ -1,6 +1,6 @@
 # Core (`irides_core` — v0.2.0)
 
-Shared Python library used by the **CLI**, **Prism**, **API**, and **Workers** (`worker` & `worker_prism`). As of `0.2.0`, `irides_core` is the canonical domain-organized package (`db/`, `contracts/`, `ai/`, `jobs/`, `config/`) and `redis` is an optional extra (`irides-core[redis]`).
+Shared Python library used by the **CLI**, **Prism**, **Enrichment**, **API**, and **Workers** (`worker`, `worker_prism`, and `worker_enrichment`). As of `0.2.0`, `irides_core` is the canonical domain-organized package (`db/`, `contracts/`, `ai/`, `jobs/`, `config/`) and `redis` is an optional extra (`irides-core[redis]`).
 
 Both canonical `import irides_core...` and legacy `import core.db_connector...` (via a backward-compatible shim) are supported.
 
@@ -10,30 +10,33 @@ Both canonical `import irides_core...` and legacy `import core.db_connector...` 
 
 ```text
 packages/core/
-├── irides_core/              # Canonical domain-organized package (v0.2.0)
+├── irides_core/                    # Canonical domain-organized package (v0.2.0)
 │   ├── ai/
-│   │   └── ai_service.py     # LLMJsonClient + AIDocumentationService (LiteLLM)
+│   │   └── ai_service.py           # LLMJsonClient + AIDocumentationService (LiteLLM)
 │   ├── config/
-│   │   ├── configurations.py # DB & runtime config loading (YAML/JSON/.env)
-│   │   ├── cache_manager.py  # Optional Redis cache (soft-imports redis)
-│   │   ├── config_service.py # ConfigService — resolves configs & instances
-│   │   └── storage.py        # BaseMetadataStore + FileMetadataStore
+│   │   ├── configurations.py       # DB & runtime config loading (YAML/JSON/.env)
+│   │   ├── cache_manager.py        # Optional Redis cache (soft-imports redis)
+│   │   ├── config_service.py       # ConfigService — resolves configs & instances
+│   │   └── storage.py              # BaseMetadataStore + FileMetadataStore
 │   ├── contracts/
-│   │   ├── discovery_models.py # Shared database.md / technology.md contracts
-│   │   ├── manifest.py       # Project manifest validator & reverse-link builder
-│   │   └── exporting/        # Markdown & OKF v0.2 artifact exporters
+│   │   ├── discovery_models.py     # Shared database.md / technology.md contracts
+│   │   ├── enrichment_models.py    # Shared EnrichmentMetadata / WikiLink / relationship models
+│   │   ├── manifest.py             # Project manifest validator & reverse-link builder
+│   │   ├── plugins.py              # Entry-point plugin Protocols (`irides.plugins`)
+│   │   └── exporting/              # Markdown & OKF v0.2 artifact exporters
 │   ├── db/
-│   │   ├── connectors/       # mysql, postgres, sqlite, duckdb, dynamodb, mongodb, athena, trino
-│   │   ├── models/           # Instance, Schema, Table, Column, TableDescription
-│   │   ├── catalog.py        # Public Catalog facade and iter_describe orchestration
-│   │   ├── interface.py      # BaseConnector abstract class
-│   │   ├── manager.py        # ConnectorManager (auto-discovers BaseConnector)
+│   │   ├── connectors/             # mysql, postgres, sqlite, duckdb, dynamodb, mongodb, athena, trino
+│   │   ├── models/                 # Instance, Schema, Table, Column, TableDescription
+│   │   ├── catalog.py              # Public Catalog facade and iter_describe orchestration
+│   │   ├── interface.py            # BaseConnector abstract class
+│   │   ├── manager.py              # ConnectorManager (auto-discovers BaseConnector)
 │   │   └── sql_utils.py
 │   └── jobs/
-│       ├── models/           # ScanJob, ScanScope, ScanStatus, PrismJob, PrismJobScope
-│       ├── job_store.py      # JobStore — Redis Stream queue for DB scans (requires [redis])
-│       └── prism_job_store.py# PrismJobStore — Redis Stream queue for Prism scans
-└── db_connector/             # Thin backward-compatible shim aliasing irides_core.*
+│       ├── models/                 # ScanJob, ScanScope, ScanStatus, PrismJob, EnrichmentJob, EnrichmentJobScope
+│       ├── job_store.py            # JobStore — Redis Stream queue for DB scans (requires [redis])
+│       ├── prism_job_store.py      # PrismJobStore — Redis Stream queue for Prism scans
+│       └── enrichment_job_store.py # EnrichmentJobStore — Redis Stream queue for Enrichment runs
+└── db_connector/                   # Thin backward-compatible shim aliasing irides_core.*
 ```
 
 ---
@@ -115,8 +118,17 @@ Use `get_metadata_store()` (factory function) to obtain the configured store. Se
 ### `discovery_models.py`
 Shared Pydantic v2 contracts for `irides-prism` (`DatabaseOverviewDoc`, `DatabaseInstanceEntry`, `DatabaseTableEntry`, `TechnologyOverviewDoc`, `TechnologyEntry`, `DocEvidence`) and `is_irides_managed_markdown()` ownership validation (`managed_by: irides`).
 
+### `enrichment_models.py`
+Shared Pydantic v2 contracts for `irides-enrichment` (`EnrichmentMetadata`, `WikiLink`, `InferredRelationship`), storing explicit/implicit PK/FK relationships, bidirectional `used_by` backlinks, and optional AI TL;DR summaries alongside canonical table and Prism metadata.
+
+### `plugins.py`
+Entry-point plugin Protocols (`IridesPlugin`, `DiscoveryPlugin`, `EnrichmentPlugin`) and discovery helpers (`discover_plugins()`, `list_plugin_names()`, `load_plugin()`) using the `irides.plugins` entry-point group.
+
 ### `prism_job_store.py`
 Manages asynchronous `irides-prism` multi-repository discovery jobs via Redis (`{prefix}:prism:queue`, `prism-workers` consumer group, `{prefix}:prism:job:{job_id}`, `{prefix}:prism:results:{job_id}`, and `{prefix}:prism:jobs`).
+
+### `enrichment_job_store.py`
+Manages asynchronous `irides-enrichment` catalog and Markdown enrichment jobs via Redis (`{prefix}:enrichment:queue`, `enrichment-workers` consumer group, `{prefix}:enrichment:job:{job_id}`, `{prefix}:enrichment:results:{job_id}`, and `{prefix}:enrichment:jobs`).
 
 ### `configurations.py`
 Reads database connection parameters from environment variables. `DB_TARGETS` supports any number of named targets for any connector.
@@ -187,18 +199,23 @@ Copy `.env.example` to `.env` and configure as needed.
 | `GITLAB_TOKEN` | *(none)* | GitLab token for private clones and MR creation |
 | `IRIDES_GIT_TOKEN` | *(none)* | Generic fallback Git token for Prism |
 
-DB activation vars — see [root README](../../README.md#db-configuration--activation).
+DB activation vars — see [root README](https://github.com/GianAndreaSechi/irides/blob/main/README.md#db-configuration--activation).
 
 ---
 
 ## Installation
 
-The core package is installed in editable mode by the API and Worker:
-
 ```bash
-pip install -e /path/to/packages/core
-# or via requirements.txt:
-pip install -r requirements.txt
+# Install from PyPI (SQLite built-in, no Redis required):
+pip install irides-core
+
+# With optional database connectors, AI documentation, or Redis extras:
+pip install "irides-core[postgres,mysql,duckdb,mongo,aws,trino,ai,redis]"
+# Or install everything:
+pip install "irides-core[all]"
+
+# Or editable install from this monorepo:
+pip install -e ./packages/core
 ```
 
 ---
