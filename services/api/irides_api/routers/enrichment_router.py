@@ -11,6 +11,10 @@ from loguru import logger
 
 from api.irides_api.models.requests.enrichment_request import EnrichmentRequest
 from api.irides_api.services.enrichment_service import EnrichmentService
+from api.irides_api.services.redis_health import (
+    format_redis_unavailable_detail,
+    is_redis_unavailable_error,
+)
 from api.irides_api.services.response_service import api_response
 from core.db_connector.enrichment_job_store import EnrichmentJobStore
 from core.db_connector.models.enrichment_job import EnrichmentJobScope
@@ -56,11 +60,14 @@ async def enqueue_enrichment_run(
         )
     except ConnectionError as exc:
         logger.error(f"API: Enrichment enqueue failed — Redis unreachable: {exc}")
-        raise HTTPException(status_code=503, detail=f"Queue unavailable: {exc}")
+        raise HTTPException(status_code=503, detail=format_redis_unavailable_detail(exc))
     except ValueError as exc:
         logger.error(f"API: Enrichment enqueue rejected: {exc}")
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
+        if is_redis_unavailable_error(exc):
+            logger.error(f"API: Enrichment enqueue failed — Redis unreachable: {exc}")
+            raise HTTPException(status_code=503, detail=format_redis_unavailable_detail(exc))
         logger.exception("API: Unexpected error while enqueuing enrichment job")
         raise HTTPException(status_code=500, detail=f"An unexpected error occurred: {exc}")
 
@@ -86,6 +93,9 @@ async def get_enrichment_job(
     except HTTPException:
         raise
     except Exception as exc:
+        if is_redis_unavailable_error(exc):
+            logger.error(f"API: Retrieving enrichment job {job_id} failed — Redis unreachable: {exc}")
+            raise HTTPException(status_code=503, detail=format_redis_unavailable_detail(exc))
         logger.exception(f"API: Unexpected error retrieving enrichment job {job_id}")
         raise HTTPException(status_code=500, detail=f"An unexpected error occurred: {exc}")
 
@@ -105,5 +115,8 @@ async def list_enrichment_jobs(
             [j.model_dump(mode="json") for j in jobs],
         )
     except Exception as exc:
+        if is_redis_unavailable_error(exc):
+            logger.error(f"API: Listing enrichment jobs failed — Redis unreachable: {exc}")
+            raise HTTPException(status_code=503, detail=format_redis_unavailable_detail(exc))
         logger.exception("API: Unexpected error listing enrichment jobs")
         raise HTTPException(status_code=500, detail=f"An unexpected error occurred: {exc}")

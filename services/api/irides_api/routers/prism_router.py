@@ -11,6 +11,10 @@ from loguru import logger
 
 from api.irides_api.models.requests.prism_scan_request import PrismScanRequest
 from api.irides_api.services.prism_scan_service import PrismScanService
+from api.irides_api.services.redis_health import (
+    format_redis_unavailable_detail,
+    is_redis_unavailable_error,
+)
 from api.irides_api.services.response_service import api_response
 from core.db_connector.models.prism_job import PrismJobScope
 from core.db_connector.prism_job_store import PrismJobStore
@@ -56,11 +60,14 @@ async def enqueue_prism_scan(
         )
     except ConnectionError as exc:
         logger.error(f"API: Prism scan enqueue failed — Redis unreachable: {exc}")
-        raise HTTPException(status_code=503, detail=f"Queue unavailable: {exc}")
+        raise HTTPException(status_code=503, detail=format_redis_unavailable_detail(exc))
     except ValueError as exc:
         logger.error(f"API: Prism scan enqueue rejected: {exc}")
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
+        if is_redis_unavailable_error(exc):
+            logger.error(f"API: Prism scan enqueue failed — Redis unreachable: {exc}")
+            raise HTTPException(status_code=503, detail=format_redis_unavailable_detail(exc))
         logger.exception("API: Unexpected error while enqueuing prism scan job")
         raise HTTPException(status_code=500, detail=f"An unexpected error occurred: {exc}")
 
@@ -86,6 +93,9 @@ async def get_prism_scan_job(
     except HTTPException:
         raise
     except Exception as exc:
+        if is_redis_unavailable_error(exc):
+            logger.error(f"API: Retrieving prism job {job_id} failed — Redis unreachable: {exc}")
+            raise HTTPException(status_code=503, detail=format_redis_unavailable_detail(exc))
         logger.exception(f"API: Unexpected error retrieving prism job {job_id}")
         raise HTTPException(status_code=500, detail=f"An unexpected error occurred: {exc}")
 
@@ -105,5 +115,8 @@ async def list_prism_scan_jobs(
             [j.model_dump(mode="json") for j in jobs],
         )
     except Exception as exc:
+        if is_redis_unavailable_error(exc):
+            logger.error(f"API: Listing prism jobs failed — Redis unreachable: {exc}")
+            raise HTTPException(status_code=503, detail=format_redis_unavailable_detail(exc))
         logger.exception("API: Unexpected error listing prism jobs")
         raise HTTPException(status_code=500, detail=f"An unexpected error occurred: {exc}")
