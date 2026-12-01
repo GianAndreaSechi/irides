@@ -11,9 +11,11 @@ for subpath in (
     "packages/core",
     "packages/cli",
     "packages/prism",
+    "packages/enrichment",
     "services/api",
     "services/worker",
     "services/worker_prism",
+    "services/worker_enrichment",
     "services/mcp",
 ):
     candidate = os.path.join(_ROOT, subpath) if subpath else _ROOT

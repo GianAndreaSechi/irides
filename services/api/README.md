@@ -62,6 +62,9 @@ Enqueues multi-repository discovery scans onto the dedicated Redis Stream (`{pre
 | `POST` | `/api/v1/prism/scan` | Enqueue an async `irides-prism` scan job — returns `job_id` (HTTP 202 Accepted) |
 | `GET` | `/api/v1/prism/scan/{job_id}` | Retrieve Prism job status; add `?include_results=true` for per-repo reports |
 | `GET` | `/api/v1/prism/scans?limit=50` | List recent Prism scan jobs (newest first) |
+| `POST` | `/api/v1/enrichment/run` | Enqueue an async `irides-enrichment` job — returns `job_id` (HTTP 202 Accepted) |
+| `GET` | `/api/v1/enrichment/run/{job_id}` | Retrieve Enrichment job status; add `?include_results=true` for full report |
+| `GET` | `/api/v1/enrichment/runs?limit=50` | List recent Enrichment jobs (newest first) |
 
 Example request payload:
 ```json

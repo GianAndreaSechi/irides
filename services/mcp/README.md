@@ -44,6 +44,14 @@ These tools orchestrate asynchronous `irides-prism` scans across one or more loc
 | `get_prism_job` | `job_id`, `include_results?` | Check Prism job status; set `include_results=True` for TOON-compressed repository reports |
 | `list_prism_jobs` | `limit?` | List recent Prism scan jobs (newest first) |
 
+### Async Catalog & Markdown Enrichment Tools (`irides-enrichment`)
+
+| Tool | Parameters | Description |
+|---|---|---|
+| `enqueue_enrichment` | `paths?`, `config_name?`, `instance_name?`, `include_database?`, `include_prism_docs?`, `use_ai?`, `ai_model?`, `dry_run?`, `export_markdown?`, `export_okf?`, `preformat?` | Launch an async `irides-enrichment` job — returns `job_id` |
+| `get_enrichment_job` | `job_id`, `include_results?` | Check Enrichment job status; set `include_results=True` for TOON-compressed reports |
+| `list_enrichment_jobs` | `limit?` | List recent Enrichment jobs (newest first) |
+
 ### Metadata Store Tools (Stored Snapshots)
 
 These tools read from and write to the **stored metadata snapshots** — JSON documents saved to disk by `/describe` and scan jobs. Unlike the live introspection tools, the data here may be **stale** and may include **human-added annotations** (owner, tags, notes, etc.) that are not present in the live database.

@@ -13,10 +13,14 @@ You can use `irides` locally from the CLI or Python without starting Redis, Dock
 ### 1. Install Core + CLI
 
 ```bash
-pip install -e ./core -e ./cli
+# From PyPI (recommended):
+pip install "irides-cli[all]"
+
+# Or editable install from this monorepo:
+pip install -e ./packages/core -e ./packages/cli -e ./packages/prism -e ./packages/enrichment
 ```
 
-*(Optional extras for external engines, AI, and Redis: `pip install -e "./core[postgres,mysql,duckdb,mongo,aws,trino,ai,redis]"`)*
+*(Optional extras for external engines, AI, and Redis: `pip install "irides-core[postgres,mysql,duckdb,mongo,aws,trino,ai,redis]"` or `pip install -e "./packages/core[postgres,mysql,duckdb,mongo,aws,trino,ai,redis]"`)*
 
 ### 2. Create and Introspect a Local SQLite Database
 
@@ -26,9 +30,9 @@ irides -c examples/sqlite_demo/irides.yaml describe --target demo_sqlite
 ```
 
 This generates:
-- Canonical JSON metadata in `storage/metadata/demo_sqlite/...`
-- Standalone Markdown files in `storage/exports/markdown/demo_sqlite/...`
-- An OKF v0.2 bundle in `storage/exports/okf/catalog/` with an `index.md` catalog index.
+- Canonical JSON metadata in `storage/metadata/database/demo_sqlite/...`
+- Standalone Markdown files in `storage/exports/markdown/database/demo_sqlite/...`
+- An OKF v0.2 bundle in `storage/exports/okf/catalog/` (`database/demo_sqlite/...` + unified `index.md` catalog index).
 
 ### 3. Add Human Governance & Notes (Preserved Across Re-Scans)
 
@@ -122,7 +126,8 @@ In addition to live database introspection (`describe` / `scan`), **`irides-pris
 - **Zero-AI Static Baseline (default)**: Runs deterministically without any LLM API key.
 - **Optional 2-Stage AI Refinement (`--use-ai`)**: Runs only when explicitly enabled and an API key (`LITELLM_API_KEY` or provider key) is set, falling back cleanly to static results on missing keys or errors.
 - **Managed Overwrite Policy (`managed_by: irides`)**: Every generated file carries `managed_by: irides` in its YAML frontmatter. Existing Irides-managed files are overwritten in full when content changes (`unchanged` otherwise); unmanaged pre-existing files (including case-insensitive matches such as `DATABASE.MD`) are skipped as `conflict_unmanaged` unless `--force` is passed.
-- **Git & Pull Requests (`--open-pr`)**: Works on local non-Git folders, local Git repos, or remote Git URLs, opening or updating GitHub Pull Requests (`GITHUB_TOKEN`) and GitLab Merge Requests (`GITLAB_TOKEN`) idempotently.
+- **Git & Pull Requests (`--open-pr`)**: Works on local non-Git folders, local Git repos, or remote Git URLs, opening or updating GitHub Pull Requests (`GITHUB_TOKEN`) and GitLab Merge Requests (`GITLAB_TOKEN`) idempotently (with `IRIDES_GIT_TOKEN` as a generic fallback).
+  - For GitHub Fine-grained PATs, select `Only select repositories` (or `All repositories`) — *Public repositories* is read-only — and grant **`Contents: Read and write`** (for `git push`) and **`Pull requests: Read and write`** (for PR creation). For Classic PATs, grant the **`repo`** scope.
 
 ### Shared Central Vault Layout
 
@@ -147,14 +152,52 @@ irides/
 ```
 
 ```bash
-# Standalone without irides-cli or Redis:
-pip install -e ./prism             # exposes `irides-prism` CLI binary
+# From PyPI (standalone binary `irides-prism`, or as `irides prism` plugin):
+pip install irides-prism
+pip install "irides-cli[prism]"
+
+# Or editable from this monorepo:
+pip install -e ./packages/prism
 irides-prism ./my-monorepo --mode monorepo --output-dir ./irides/prism
 
 # Or as a plugin inside the unified `irides` CLI:
-pip install -e "./cli[prism]" -e ./prism
+pip install -e "./packages/cli[prism]" -e ./packages/prism
 irides prism ./my-monorepo --mode monorepo --output-dir ./irides/prism
 ```
+
+---
+
+## Catalog & Markdown Enrichment (`irides-enrichment`)
+
+After running `describe` and/or `prism`, **`irides-enrichment`** (`irides enrich`) links and enriches the generated documentation:
+
+- **Same-instance PK/FK graph**: Resolves explicit foreign keys and heuristic implicit FKs (`customer_id -> customers.id`) within the same `(config, instance)` scope as path-qualified wikilinks (`[[database/cfg/inst/schema/table|schema.table]]`).
+- **`database.md` ↔ catalog correlation**: Connects repository `database.md` docs (from Prism or standalone manifests) to catalog DB tables and adds bidirectional `used_by` backlinks.
+- **Base preformatters**: Normalizes frontmatter and instance/schema wikilinks on standalone `.md` files without overwriting human annotations.
+- **Optional AI inference (`--use-ai`)**: Discovers missed implicit FKs, deduces missed `database.md` ↔ catalog links, and writes concise TL;DR summaries via LiteLLM.
+- **Dual-mode persistence**: Saves enrichment payloads into canonical JSON and regenerates Markdown + OKF v0.2 via `FileArtifactStore` for catalog entries, or updates frontmatter + `<!-- irides:enrichment:* -->` blocks idempotently for standalone `.md` files.
+
+### End-to-End Cycle (`describe` → `prism` → `enrich`)
+
+Try the complete pipeline locally with isolated temporary storage (no Docker or Redis required):
+
+```bash
+export STORAGE_METADATA_DIR=/tmp/irides_demo/metadata
+export STORAGE_EXPORT_DIR=/tmp/irides_demo/exports
+
+# 1. Create and introspect the demo SQLite database
+python3 examples/sqlite_demo/setup_demo.py
+irides -c examples/sqlite_demo/irides.yaml describe --target demo_sqlite
+
+# 2. Scan the demo project directory with Prism (writes to /tmp to avoid touching repo files)
+irides prism examples/sqlite_demo --output-dir /tmp/irides_demo/prism
+
+# 3. Preview and run Enrichment across database/ + prism/
+irides enrich --dry-run
+irides enrich
+```
+
+Inspect the enriched Markdown exports under `/tmp/irides_demo/exports/markdown/` and the unified OKF catalog index at `/tmp/irides_demo/exports/okf/catalog/index.md`.
 
 ---
 
@@ -194,38 +237,40 @@ The system is split into microservices connected via Docker networks and Redis S
 └──────────┬──────────┘     └──────────┬────────────┘
            │ HTTP / TOON               │ HTTP
            ▼                           ▼
-    ┌─────────────┐       ┌────────────────────────────────┐
-    │  MCP Server │──────►│           FastAPI               │
-    └─────────────┘ HTTP  │  REST API (/api/v1, /prism/*)   │
-                          │  Metadata API (/api/v1/metadata)│
-                          └────────┬───────────┬────────────┘
-                                   │           │ read/write
-                  ┌────────────────┴───┐       ▼
-                  ▼                    ▼  ┌──────────────────────┐
-        ┌──────────────────┐ ┌───────────┴───┐ │   Metadata Store      │
-        │ Redis Stream     │ │ Redis Stream  │ │ (JSON / S3 / Athena)  │
-        │ ({prefix}:scan)  │ │ ({prefix}:prism)└──────────┬───────────┘
-        └────────┬─────────┘ └──────┬────────┘            │ derived
-                 ▼                  ▼                     ▼ exports
-        ┌──────────────────┐ ┌──────────────────┐  ┌──────────────────────┐
-        │   Worker (DB)    │ │  Prism Worker    │  │   Artifact Store     │
-        │  (describe/OKF)  │ │ (git + prism)    │  │  (Markdown & OKF)    │
-        └────────┬─────────┘ └────────┬─────────┘  └──────────────────────┘
-                 │                    │
-                 ▼                    ▼
-     ┌───────────────────────┐  ┌─────────────────────────┐
-     │ MySQL / PG / Mongo /  │  │ Local / Monorepo / Git  │
-     │ Dynamo / Athena/Trino │  │ -> database.md / tech.md│
-     └───────────────────────┘  └─────────────────────────┘
+    ┌─────────────┐       ┌──────────────────────────────────────┐
+    │  MCP Server │──────►│               FastAPI                │
+    └─────────────┘ HTTP  │  REST API (/api/v1, /prism, /enrich) │
+                          │  Metadata API (/api/v1/metadata)     │
+                          └──────┬──────────┬───────────┬────────┘
+                                 │          │           │ read/write
+                ┌────────────────┘          │           ▼
+                ▼                           ▼      ┌──────────────────────┐
+      ┌──────────────────┐   ┌───────────────────┐ │   Metadata Store      │
+      │ Redis Stream     │   │ Redis Streams     │ │ (JSON / S3 / Athena)  │
+      │ ({prefix}:scan)  │   │ (:prism / :enrich)│ └──────────┬───────────┘
+      └────────┬─────────┘   └────┬─────────┬────┘            │ derived
+               ▼                  ▼         ▼                 ▼ exports
+      ┌──────────────────┐ ┌────────────┐ ┌─────────────────┐ ┌──────────────┐
+      │   Worker (DB)    │ │Prism Worker│ │Enrichment Worker│ │Artifact Store│
+      │  (describe/OKF)  │ │(git+prism) │ │(links/wikilinks)│ │(Markdown/OKF)│
+      └────────┬─────────┘ └──────┬─────┘ └─────────────────┘ └──────────────┘
+               │                  │
+               ▼                  ▼
+   ┌───────────────────────┐  ┌─────────────────────────┐
+   │ MySQL / PG / Mongo /  │  │ Local / Monorepo / Git  │
+   │ Dynamo / Athena/Trino │  │ -> database.md / tech.md│
+   └───────────────────────┘  └─────────────────────────┘
 ```
 
 - **`packages/core/`**: Shared Python library (`irides_core` / `core.db_connector`) providing the `Catalog` facade, connector abstractions, Pydantic models (including shared discovery and `PrismJob` models), optional Redis caching, configuration loaders, multi-format export engines (Markdown & OKF), manifest validator, reusable `LLMJsonClient`, `JobStore`, and `PrismJobStore`.
 - **`packages/cli/`**: Command-line interface (`irides`) for local introspection, metadata management, offline export regeneration, manifest validation, and extensible CLI plugins (`irides.cli_plugins`).
 - **`packages/prism/`**: Standalone/plugin repository discovery package (`irides-prism`) generating standardized `database.md` and `technology.md` files for local folders, monorepos, and GitHub/GitLab repositories.
-- **`services/api/`**: FastAPI web service exposing the versioned REST API, Prism async scan endpoints, Metadata API, and Web UI (`/ui`).
+- **`packages/enrichment/`**: Standalone/plugin catalog & Markdown enrichment package (`irides-enrichment`) adding base preformatters, PK/FK wikilinks (`[[path|alias]]`), `database.md` catalog links, and optional AI inference & TL;DRs.
+- **`services/api/`**: FastAPI web service exposing the versioned REST API, Prism & Enrichment async scan endpoints, Metadata API, and Web UI (`/ui`).
 - **`services/worker/`**: Async task consumer executing background database table scans, writing metadata and generating derived export artifacts.
 - **`services/worker_prism/`**: Dedicated async consumer isolated from DB credentials, executing multi-repository `irides-prism` scans (`git` + optional PRs + central vault output).
-- **`services/mcp/`**: FastMCP server exposing introspection, metadata, DB scan, and Prism discovery tools directly to AI assistants.
+- **`services/worker_enrichment/`**: Dedicated async consumer executing catalog and Markdown `irides-enrichment` jobs (`{prefix}:enrichment:queue`).
+- **`services/mcp/`**: FastMCP server exposing introspection, metadata, DB scan, Prism discovery, and Enrichment tools directly to AI assistants.
 - **`infra/`**: Shared Redis container and `irides-net` Docker network.
 
 ---
@@ -250,6 +295,9 @@ All API endpoints are served under the `/api/v1` prefix.
 | `POST` | `/api/v1/prism/scan` | `paths`, `mode?`, `output_dir?`, `only?`, `use_ai?`, `force?`, `dry_run?`, `open_pr?`, ... | Enqueue async `irides-prism` repo discovery job (HTTP 202) |
 | `GET` | `/api/v1/prism/scan/{job_id}` | `include_results?` | Get Prism scan job status and optional results |
 | `GET` | `/api/v1/prism/scans` | `limit?` | List recent Prism scan jobs (newest first) |
+| `POST` | `/api/v1/enrichment/run` | `paths?`, `config_name?`, `instance_name?`, `use_ai?`, `dry_run?`, ... | Enqueue async `irides-enrichment` catalog/Markdown enrichment job (HTTP 202) |
+| `GET` | `/api/v1/enrichment/run/{job_id}` | `include_results?` | Get Enrichment job status and optional results |
+| `GET` | `/api/v1/enrichment/runs` | `limit?` | List recent Enrichment jobs (newest first) |
 
 Scope fields are all optional — omitting any field expands the operation to all available values at that level. Send header `no-cache: true` to bypass the Redis introspection cache.
 
@@ -565,14 +613,29 @@ Relevant environment variables:
    ```bash
    docker compose -f services/api/docker-compose.yml up -d
    docker compose -f services/worker/docker-compose.yml up -d
-   # Optional: dedicated Prism worker for async multi-repo discovery
+   # Optional: dedicated Prism and Enrichment workers for async workflows
    docker compose -f services/worker_prism/docker-compose.yml up -d
+   docker compose -f services/worker_enrichment/docker-compose.yml up -d
    ```
 
 3. **Or Start Full MCP Pipeline**:
    ```bash
    docker compose -f services/mcp/docker-compose.yml up -d
    ```
+
+4. **Run the CLI Container (One-Off or Persistent Dev Shell)**:
+   Because `packages/cli/Dockerfile` sets `ENTRYPOINT ["irides"]`, override the entrypoint if you want a persistent container for running multiple `describe` / `prism` / `enrich` commands:
+   ```bash
+   # Keep CLI container running in the background
+   docker compose -f packages/cli/docker-compose.yml run -d --name irides-cli-dev --entrypoint sleep irides-cli infinity
+   docker exec -it irides-cli-dev bash
+   # Or run a single command inside it:
+   docker exec irides-cli-dev irides --help
+
+   # Or start a temporary interactive shell (removed on exit)
+   docker compose -f packages/cli/docker-compose.yml run --rm --entrypoint bash irides-cli
+   ```
+   Put `GITHUB_TOKEN`, `GITLAB_TOKEN`, `IRIDES_GIT_TOKEN`, and `LITELLM_API_KEY` in `packages/cli/.env` (or pass `--env-file .env` to `docker compose` / `-e /app/cli/.env` to `irides`).
 
 Once the API service is running, the Web UI is available at `http://localhost:<port>/ui` and the REST API is available at `http://localhost:<port>/api/v1`.
 
@@ -635,4 +698,5 @@ for outcome in outcomes:
   - [x] `only_if_changed` flag on describe/scan to avoid overwriting unchanged schemas
   - [x] Custom field preservation across re-describes
   - [x] `irides-prism` repository discovery (`database.md` + `technology.md`), Git/PR automation, dedicated `worker_prism`, API & MCP integration
+  - [x] `irides-enrichment` catalog & Markdown enrichment (PK/FK wikilinks, `database.md` backlinks, optional AI inference & TL;DR, dedicated `worker_enrichment`, API & MCP integration)
   - [x] Extensible `irides-cli` plugin discovery (`irides.cli_plugins` entry points)

@@ -16,8 +16,20 @@ _KNOWN_KEYS = frozenset(
         "notes",
         "classification",
         "data_classification",
+        "enrichment",
     }
 )
+
+
+def _format_wikilink_item(item: Any) -> str:
+    if isinstance(item, str):
+        return item
+    if isinstance(item, dict):
+        target = str(item.get("target") or "").strip()
+        alias = str(item.get("alias") or target).strip()
+        if target:
+            return f"[[{target}|{alias}]]"
+    return ""
 
 
 def _escape(value: Any) -> str:
@@ -76,6 +88,10 @@ def render_markdown(record: Dict[str, Any], *, okf_body: bool = False) -> str:
     if ai_documentation.get("summary"):
         lines.extend(["", f"{heading} Description", "", str(ai_documentation["summary"])])
 
+    enrichment = record.get("enrichment") if isinstance(record.get("enrichment"), dict) else None
+    if enrichment and enrichment.get("tldr"):
+        lines.extend(["", f"{heading} TL;DR", "", str(enrichment["tldr"])])
+
     if record.get("notes"):
         lines.extend(["", f"{heading} Notes", "", str(record["notes"])])
 
@@ -122,6 +138,14 @@ def render_markdown(record: Dict[str, Any], *, okf_body: bool = False) -> str:
                     )
                 )
 
+    explicit_rel_lookup = {}
+    if enrichment:
+        for rel in enrichment.get("explicit_relationships") or []:
+            if isinstance(rel, dict) and rel.get("source_column") and rel.get("target_wikilink"):
+                explicit_rel_lookup[(rel.get("source_column"), rel.get("target_column"))] = rel.get(
+                    "target_wikilink"
+                )
+
     primary_key = schema.get("primary_key") or {}
     key_columns = primary_key.get("column_names", []) if isinstance(primary_key, dict) else []
     sort_key = schema.get("sort_key")
@@ -139,9 +163,13 @@ def render_markdown(record: Dict[str, Any], *, okf_body: bool = False) -> str:
                 target_table = f"{ref_schema}.{ref_table}"
             else:
                 target_table = str(ref_table)
+            ref_col = key.get("referenced_column")
+            col_name = key.get("column_name")
+            wikilink = explicit_rel_lookup.get((col_name, ref_col))
+            suffix = f" ({wikilink})" if wikilink else ""
             lines.append(
-                f"- `{key.get('column_name')}` -> "
-                f"`{target_table}.{key.get('referenced_column')}`"
+                f"- `{col_name}` -> "
+                f"`{target_table}.{ref_col}`{suffix}"
             )
 
     indexes = schema.get("indexes") or []
@@ -160,5 +188,58 @@ def render_markdown(record: Dict[str, Any], *, okf_body: bool = False) -> str:
             lines.append(
                 f"- `{partition.get('column_name')}` ({partition.get('data_type')})"
             )
+
+    if enrichment:
+        link_lines = []
+        for rel in enrichment.get("implicit_relationships") or []:
+            if not isinstance(rel, dict):
+                continue
+            src_col = rel.get("source_column") or ""
+            tgt_col = rel.get("target_column") or ""
+            wlink = rel.get("target_wikilink") or ""
+            origin = rel.get("origin") or "heuristic"
+            conf = rel.get("confidence") or "medium"
+            reason = f" — {rel['reason']}" if rel.get("reason") else ""
+            link_lines.append(
+                f"- `{src_col}` -> {wlink} (`{tgt_col}`, {origin}, {conf}){reason}"
+            )
+
+        seen_ref_by = set()
+        for wl in enrichment.get("wikilinks") or []:
+            if not isinstance(wl, dict) or wl.get("relation") != "pk_referenced_by":
+                continue
+            wstr = _format_wikilink_item(wl)
+            src_col = wl.get("source_column")
+            key = (wstr, src_col)
+            if not wstr or key in seen_ref_by:
+                continue
+            seen_ref_by.add(key)
+            via = f" via `{src_col}`" if src_col else ""
+            link_lines.append(f"- Referenced by {wstr}{via}")
+
+        for usage_item in enrichment.get("used_by") or []:
+            if not isinstance(usage_item, dict):
+                continue
+            wlink = usage_item.get("wikilink") or _format_wikilink_item(usage_item)
+            usage = usage_item.get("usage") or []
+            usage_txt = f" (usage: {', '.join(usage)})" if usage else ""
+            if wlink:
+                link_lines.append(f"- Used by {wlink}{usage_txt}")
+
+        seen_base = set()
+        for wl in enrichment.get("wikilinks") or []:
+            if not isinstance(wl, dict):
+                continue
+            rel_type = wl.get("relation")
+            if rel_type not in {"instance", "schema", "related"}:
+                continue
+            wstr = _format_wikilink_item(wl)
+            if not wstr or (rel_type, wstr) in seen_base:
+                continue
+            seen_base.add((rel_type, wstr))
+            link_lines.append(f"- {rel_type}: {wstr}")
+
+        if link_lines:
+            lines.extend(["", f"{heading} Related & Wikilinks", ""] + link_lines)
 
     return "\n".join(lines).lstrip("\n") + "\n"

@@ -54,6 +54,9 @@ irides-prism = "irides_prism.cli_standalone:main"
 [project.entry-points."irides.cli_plugins"]
 prism = "irides_prism.cli_plugin:register_cli"
 
+[project.entry-points."irides.plugins"]
+prism = "irides_prism.plugin:get_plugin"
+
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["irides_prism*"]

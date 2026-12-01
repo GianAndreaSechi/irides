@@ -101,6 +101,22 @@ Like `irides describe`, the `irides-prism` / `irides prism` CLI (and `worker_pri
 
 Opt out cleanly with `--no-save-metadata`, `--no-export-markdown`, or `--no-export-okf`.
 
+## Git Authentication & PR Permissions (`--open-pr`)
+
+When cloning private repositories or running with `--open-pr`, set one of:
+- **`GITHUB_TOKEN`** (GitHub clones and PRs)
+- **`GITLAB_TOKEN`** (GitLab clones and MRs)
+- **`IRIDES_GIT_TOKEN`** (generic fallback token for either provider)
+
+For **GitHub Fine-grained Personal Access Tokens**:
+- Under **Repository access**, select **`Only select repositories`** (choosing the target repo) or **`All repositories`** (*Public repositories* only grants read-only access).
+- Under **Repository permissions**, grant **`Contents: Read and write`** (required for `git push`) and **`Pull requests: Read and write`** (required to open/update PRs).
+- Alternatively, a **Classic PAT** with the **`repo`** scope provides both permissions.
+
+## Downstream Catalog Enrichment
+
+Once `irides describe` and `irides prism` have populated `STORAGE_METADATA_DIR`, run **`irides-enrichment`** (`irides enrich`) to link `database.md` files to catalog DB tables with bidirectional `used_by` backlinks and PK/FK wikilinks. See [packages/enrichment/README.md](https://github.com/GianAndreaSechi/irides/blob/main/packages/enrichment/README.md).
+
 ## Async Platform Integration
 
-For asynchronous multi-repository scans triggered via REST API (`POST /api/v1/prism/scan`) or MCP (`enqueue_prism_scan`), see [services/worker_prism/README.md](../../services/worker_prism/README.md), [services/api/README.md](../../services/api/README.md), and [infra/README.md](../../infra/README.md).
+For asynchronous multi-repository scans triggered via REST API (`POST /api/v1/prism/scan`) or MCP (`enqueue_prism_scan`), see [services/worker_prism/README.md](https://github.com/GianAndreaSechi/irides/blob/main/services/worker_prism/README.md), [services/api/README.md](https://github.com/GianAndreaSechi/irides/blob/main/services/api/README.md), and [infra/README.md](https://github.com/GianAndreaSechi/irides/blob/main/infra/README.md).

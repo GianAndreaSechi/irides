@@ -12,12 +12,14 @@ RUN apt-get update \
 COPY packages/core/ /app/core/
 COPY packages/cli/ /app/cli/
 COPY packages/prism/ /app/prism/
+COPY packages/enrichment/ /app/enrichment/
 
-# Install core (with redis extra), CLI, and Prism plugin.
+# Install core (with redis extra), CLI, Prism, and Enrichment plugins.
 RUN pip install --no-cache-dir -r /app/core/requirements.txt \
  && pip install --no-cache-dir -e "/app/core[redis]" \
  && pip install --no-cache-dir --no-deps -e /app/cli \
- && pip install --no-cache-dir -e "/app/prism[all]"
+ && pip install --no-cache-dir -e "/app/prism[all]" \
+ && pip install --no-cache-dir -e "/app/enrichment[all]"
 
 ENTRYPOINT ["irides"]
 CMD ["configurations"]

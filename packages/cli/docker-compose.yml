@@ -35,6 +35,7 @@ services:
       - ../../packages/cli:/app/cli
       - ../../packages/core:/app/core
       - ../../packages/prism:/app/prism
+      - ../../packages/enrichment:/app/enrichment
       - ../../examples:/app/examples
       - ../../storage:/app/storage
 

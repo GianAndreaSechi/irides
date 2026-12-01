@@ -1,0 +1,37 @@
+version: '3.8'
+
+# Requires shared infra to be running:
+#   docker compose -f ../../infra/docker-compose.infra.yml up -d
+
+services:
+  irides-enrichment-worker:
+    build:
+      context: ../..
+      dockerfile: services/worker_enrichment/Dockerfile
+    environment:
+      ENV: dev
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_DB: 0
+      CACHE_KEY_PREFIX: irides
+      SCAN_RESULTS_TTL_SECONDS: 604800
+      WORKER_STREAM_BLOCK_MS: 5000
+      STORAGE_METADATA_DIR: /app/storage/metadata
+      STORAGE_EXPORT_DIR: /app/storage/exports
+      LITELLM_MODEL: ${LITELLM_MODEL:-gpt-4o-mini}
+      LITELLM_API_KEY: ${LITELLM_API_KEY:-}
+      LITELLM_API_BASE: ${LITELLM_API_BASE:-}
+      LITELLM_TIMEOUT_SECONDS: ${LITELLM_TIMEOUT_SECONDS:-120}
+      LITELLM_MAX_RETRIES: ${LITELLM_MAX_RETRIES:-2}
+    networks:
+      - irides-net
+    volumes:
+      - ../../packages/core:/app/core
+      - ../../packages/enrichment:/app/enrichment
+      - ../../services/worker_enrichment:/app/worker_enrichment
+      - ../../storage:/app/storage
+    restart: always
+
+networks:
+  irides-net:
+    external: true
