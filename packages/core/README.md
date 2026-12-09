@@ -1,4 +1,4 @@
-# Core (`irides_core` — v0.2.0)
+# Core (`irides_core` — v0.2.1)
 
 Shared Python library used by the **CLI**, **Prism**, **Enrichment**, **API**, and **Workers** (`worker`, `worker_prism`, and `worker_enrichment`). As of `0.2.0`, `irides_core` is the canonical domain-organized package (`db/`, `contracts/`, `ai/`, `jobs/`, `config/`) and `redis` is an optional extra (`irides-core[redis]`).
 
@@ -112,7 +112,7 @@ Paginated list responses follow this envelope:
 Use `get_metadata_store()` (factory function) to obtain the configured store. Set `METADATA_STORE_TYPE=file` (default) or extend with future backends (`s3`, `athena`).
 
 ### `ai_service.py`
-- **`LLMJsonClient`**: Fault-tolerant LiteLLM wrapper (`LITELLM_MODEL`, default `gpt-4o-mini`) with `has_api_key()` check, retry/timeout handling, and JSON parsing. Shared by both DB documentation and `irides-prism` AI refinement.
+- **`LLMJsonClient`**: Fault-tolerant LiteLLM wrapper (`LITELLM_MODEL`, default `gpt-4o-mini`; `LITELLM_JSON_MODE` `auto` | `on` | `off`, default `auto`) with `has_api_key()` check, retry/timeout handling, and resilient JSON extraction. Shared across DB documentation, `irides-prism`, and `irides-enrichment`.
 - **`AIDocumentationService`**: Uses `LLMJsonClient` to generate high-level domain summaries and column descriptions. When requested, generated docs are attached to `TableDescription.ai_documentation` with `ai_generation_status`; failures also include `ai_generation_error`.
 
 ### `discovery_models.py`
@@ -195,6 +195,7 @@ Copy `.env.example` to `.env` and configure as needed.
 | `LITELLM_MODEL` | `gpt-4o-mini` | LiteLLM model for AI documentation |
 | `LITELLM_API_KEY` | *(none)* | Optional provider API key override |
 | `LITELLM_API_BASE` | *(none)* | Optional custom LiteLLM API base URL |
+| `LITELLM_JSON_MODE` | `auto` | `response_format={"type": "json_object"}` mode (`auto`: send and fall back if unsupported/unparseable; `on`: always send; `off`: never send) |
 | `GITHUB_TOKEN` | *(none)* | GitHub token for private clones and PR creation |
 | `GITLAB_TOKEN` | *(none)* | GitLab token for private clones and MR creation |
 | `IRIDES_GIT_TOKEN` | *(none)* | Generic fallback Git token for Prism |
