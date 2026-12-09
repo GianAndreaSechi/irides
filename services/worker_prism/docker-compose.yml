@@ -27,6 +27,7 @@ services:
       LITELLM_API_BASE: ${LITELLM_API_BASE:-}
       LITELLM_TIMEOUT_SECONDS: ${LITELLM_TIMEOUT_SECONDS:-120}
       LITELLM_MAX_RETRIES: ${LITELLM_MAX_RETRIES:-2}
+      LITELLM_JSON_MODE: ${LITELLM_JSON_MODE:-auto}
     networks:
       - irides-net
     volumes:
