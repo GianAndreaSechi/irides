@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
+from irides_core.ai.agent_settings import AgentSettings, resolve_agent_settings
+from irides_core.ai.env_guard import ignore_env_keys, untrusted_config_block
+from irides_core.config import ensure_dotenv_loaded, llm_keys_from_cwd_dotenv
 from irides_core.config.storage import FileMetadataStore
 from irides_core.contracts.enrichment_models import EnrichmentMetadata
 from irides_core.contracts.exporting.models import ExportFormat, ExportOptions
 
+from .agentic import AgentEnrichOutcome, run_agentic_enrichment
 from .database_md_linker import DatabaseDocNode, link_database_md_docs
 from .db_linker import TableNode, link_database_tables
 from .models import EnrichmentOptions, EnrichmentReport, EnrichmentTargetOutcome
@@ -87,8 +92,95 @@ def _render_standalone_database_md_bullets(doc: DatabaseDocNode) -> List[str]:
     return lines
 
 
-def run_enrichment(options: EnrichmentOptions) -> EnrichmentReport:
-    """Execute DB PK/FK linking and `database.md` catalog enrichment."""
+def resolve_enrichment_agent_settings(options: EnrichmentOptions) -> AgentSettings:
+    """Agent settings of a run: option/CLI > ``ENRICH_AGENT*`` env > defaults. Raises ``ValueError``."""
+    return resolve_agent_settings(
+        "ENRICH",
+        agentic=options.agentic,
+        max_steps=options.agent_max_steps,
+        timeout=options.agent_timeout,
+        max_tokens=options.agent_max_tokens,
+        model=options.agent_model,
+        keep_unverified=options.ai_keep_unverified,
+    )
+
+
+def _agent_stage(
+    options: EnrichmentOptions,
+    settings: AgentSettings,
+    store: FileMetadataStore,
+    standalone_paths: List[Path],
+    db_nodes: List[Any],
+    docs: List[DatabaseDocNode],
+    warnings: List[str],
+    completion_fn: Optional[Callable[..., Any]],
+) -> AgentEnrichOutcome:
+    """Run the agent under the untrusted-``.env`` guard; every failure leaves the deterministic result untouched."""
+    ensure_dotenv_loaded()  # load once so the provenance of env variables is known before the guard checks it
+    if not (os.environ.get("IRIDES_LLM_API_BASE_ALLOWLIST") or "").strip():
+        warnings.append(
+            "--agentic: IRIDES_LLM_API_BASE_ALLOWLIST is not set; set it to the allowed LLM host(s) so that "
+            "catalog metadata can only be sent to an endpoint you approved."
+        )
+    # A .env located inside the enrichment inputs (metadata dir, given paths) is untrusted for LLM routing/credentials.
+    untrusted: List[str] = []
+    for root in [store.base_dir, *standalone_paths]:
+        try:
+            base = root if root.is_dir() else root.parent
+            untrusted.extend(llm_keys_from_cwd_dotenv(base))
+        except OSError:
+            continue
+    untrusted = sorted(set(untrusted))
+    if untrusted:
+        warnings.append(
+            f"ignoring {', '.join(untrusted)} loaded from a .env inside the enrichment inputs (untrusted); "
+            "using the process environment / --env-file only."
+        )
+    with ignore_env_keys(untrusted):
+        blocked = untrusted_config_block(untrusted)
+        if blocked:
+            outcome = AgentEnrichOutcome("skipped_untrusted_config", blocked)
+        else:
+            outcome = run_agentic_enrichment(
+                db_nodes,
+                docs,
+                settings=settings,
+                want_fks=options.include_database,
+                want_links=options.include_prism_docs,
+                completion_fn=completion_fn,
+            )
+    if outcome.status == "skipped_untrusted_config":
+        warnings.append(f"agent step skipped: {outcome.error}")
+    elif outcome.status == "skipped_no_api_key":
+        warnings.append("agentic mode requested (--agentic) but no API key is configured; kept the deterministic result.")
+    elif outcome.status != "completed":
+        warnings.append(f"agent {outcome.status} ({outcome.error}); kept the deterministic result.")
+    return outcome
+
+
+def _agent_report_fields(outcome: Optional[AgentEnrichOutcome]) -> Dict[str, Any]:
+    if outcome is None:
+        return {}
+    return {
+        "agent_status": outcome.status,
+        "agent_steps": outcome.steps,
+        "agent_tokens": outcome.tokens_used,
+        "agent_tool_calls": outcome.tool_calls,
+        "agent_error": outcome.error,
+        "agent_verified": outcome.verified,
+        "agent_unverified": outcome.unverified,
+        "agent_dropped": outcome.dropped,
+        "agent_notes": outcome.notes,
+    }
+
+
+def run_enrichment(
+    options: EnrichmentOptions, *, completion_fn: Optional[Callable[..., Any]] = None
+) -> EnrichmentReport:
+    """Execute DB PK/FK linking and `database.md` catalog enrichment.
+
+    ``completion_fn`` optionally replaces ``litellm.completion`` for the agentic stage (tests / alternative clients)."""
+    agent_settings = resolve_enrichment_agent_settings(options)  # fail fast on invalid limits
     store = FileMetadataStore(
         base_dir=options.metadata_dir,
         export_dir=options.export_dir,
@@ -130,8 +222,16 @@ def run_enrichment(options: EnrichmentOptions) -> EnrichmentReport:
         else link_database_md_docs(prism_records=[], catalog_nodes=db_res.nodes)
     )
 
+    agent_outcome: Optional[AgentEnrichOutcome] = None
+    agent_warnings: List[str] = []
+    if agent_settings.enabled and (options.include_database or options.include_prism_docs):
+        agent_outcome = _agent_stage(
+            options, agent_settings, store, standalone_paths, db_res.nodes, doc_res.docs, agent_warnings, completion_fn
+        )
+
     enriched_at = datetime.now(timezone.utc).isoformat()
-    mode = "ai" if options.use_ai else "static"
+    agent_applied = agent_outcome is not None and agent_outcome.status == "completed" and agent_outcome.steps > 0
+    mode = "ai" if (options.use_ai or agent_applied) else "static"
     targets: List[EnrichmentTargetOutcome] = []
     errors: List[str] = []
     wrote_catalog_okf = False
@@ -293,7 +393,7 @@ def run_enrichment(options: EnrichmentOptions) -> EnrichmentReport:
     if wrote_catalog_okf and not options.dry_run:
         store.artifact_store.rebuild_okf_index()
 
-    ai_warnings = [*db_res.ai_warnings, *doc_res.ai_warnings]
+    ai_warnings = [*db_res.ai_warnings, *doc_res.ai_warnings, *agent_warnings]
     db_processed = sum(1 for t in targets if t.kind == "database_table")
     md_processed = sum(1 for t in targets if t.kind == "database_md")
 
@@ -303,9 +403,10 @@ def run_enrichment(options: EnrichmentOptions) -> EnrichmentReport:
         database_tables_processed=db_processed,
         database_md_processed=md_processed,
         relationships_linked=db_res.explicit_count,
-        implicit_relationships_inferred=db_res.implicit_count,
-        catalog_links_created=doc_res.catalog_links_created,
+        implicit_relationships_inferred=db_res.implicit_count + (agent_outcome.implicit_fks_added if agent_outcome else 0),
+        catalog_links_created=doc_res.catalog_links_created + (agent_outcome.links_added if agent_outcome else 0),
         ai_warnings=ai_warnings,
         errors=errors,
         targets=targets,
+        **_agent_report_fields(agent_outcome),
     )
