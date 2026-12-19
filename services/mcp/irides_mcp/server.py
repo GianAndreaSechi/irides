@@ -8,7 +8,7 @@ from .models.requests.describe_table_request import DescribeTableRequest
 from .models.responses.generic_response import GenericResponse
 from .constants import TOON_RESPONSE_FORMAT
 
-from .tools.healtz_tools import register_tools as register_healthz_tools
+from .tools.healthz_tools import register_tools as register_healthz_tools
 from .tools.database_tools import register_tools as register_database_tools
 from .tools.scan_tools import register_tools as register_scan_tools
 from .tools.metadata_tools import register_tools as register_metadata_tools

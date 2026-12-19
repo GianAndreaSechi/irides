@@ -1,12 +1,11 @@
-from fastmcp import Context
 from loguru import logger
-from typing import Optional
 from ..services.api_client import api_client
 from ..models.responses.generic_response import GenericResponse
 from ..constants import TOON_RESPONSE_FORMAT
 
+
 def register_tools(mcp):
-    """Register all car_data tools for the MCP Server"""
+    """Register health-check tools for the Irides MCP Server."""
 
     @mcp.tool()
     async def healthz() -> GenericResponse:
