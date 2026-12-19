@@ -1,7 +1,10 @@
 import subprocess
 from unittest.mock import patch
 
+import pytest
+
 from irides_prism import PrismOptions, run_prism
+from irides_prism.vcs import validate_pr_branch
 from irides_prism.vcs.pr_provider import (
     GitHubPullRequestProvider,
     GitLabMergeRequestProvider,
@@ -114,7 +117,7 @@ def test_git_end_to_end_local_repo_commit_push_and_noop_second_run(tmp_path):
         commit_sha="sha1",
     )
 
-    with patch("irides_prism.runner.get_pr_provider") as mock_get_provider:
+    with patch("irides_prism.pipeline.runner.get_pr_provider") as mock_get_provider:
         mock_get_provider.return_value.open_or_update_pr.return_value = fake_pr
         report1 = run_prism(PrismOptions(paths=[str(repo)], open_pr=True, base_branch="main"))
 
@@ -129,3 +132,84 @@ def test_git_end_to_end_local_repo_commit_push_and_noop_second_run(tmp_path):
     report2 = run_prism(PrismOptions(paths=[str(repo)], open_pr=True, base_branch="main"))
     assert report2.ok is True
     assert report2.pull_requests[0].status == "no_changes"
+
+    # Updating an existing remote PR branch from a fresh shallow clone works via --force-with-lease
+    shallow = tmp_path / "shallow"
+    subprocess.run(
+        ["git", "clone", "--depth", "1", f"file://{bare}", str(shallow)],
+        check=True,
+        capture_output=True,
+    )
+    _git(shallow, "config", "user.name", "Test")
+    _git(shallow, "config", "user.email", "test@example.com")
+    (shallow / "requirements.txt").write_text("boto3\nfastapi\nredis\n", encoding="utf-8")
+    _git(shallow, "add", "requirements.txt")
+    _git(shallow, "commit", "-m", "add redis")
+
+    with patch("irides_prism.pipeline.runner.get_pr_provider") as mock_get_provider:
+        mock_get_provider.return_value.open_or_update_pr.return_value = fake_pr
+        report3 = run_prism(PrismOptions(paths=[str(shallow)], open_pr=True, base_branch="main"))
+
+    assert report3.ok is True
+    assert report3.pull_requests[0].status == "created"
+
+
+@pytest.mark.parametrize(
+    "bad_branch",
+    [
+        "main",
+        "MAIN",
+        "master",
+        "develop",
+        "HEAD",
+        "production",
+        "prod",
+        "trunk",
+        "",
+        " ",
+        "-f",
+        "--mirror",
+        "irides/..bad",
+        "irides/bad.lock",
+        "irides/with space",
+        "/leading",
+        "trailing/",
+    ],
+)
+def test_validate_pr_branch_rejects_protected_and_malformed(bad_branch):
+    with pytest.raises(ValueError):
+        validate_pr_branch(bad_branch)
+
+
+def test_open_pr_refuses_protected_or_base_branch_without_pushing(tmp_path):
+    bare = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "--bare", str(bare)], check=True, capture_output=True)
+
+    repo = tmp_path / "work"
+    subprocess.run(["git", "init", str(repo)], check=True, capture_output=True)
+    _git(repo, "checkout", "-b", "release-2026")
+    _git(repo, "config", "user.name", "Test")
+    _git(repo, "config", "user.email", "test@example.com")
+    (repo / "requirements.txt").write_text("psycopg2\n", encoding="utf-8")
+    _git(repo, "add", "requirements.txt")
+    _git(repo, "commit", "-m", "init")
+    initial_sha = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "remote", "add", "origin", str(bare))
+    _git(repo, "push", "-u", "origin", "release-2026")
+
+    # Protected name ("main") refused
+    rep_main = run_prism(PrismOptions(paths=[str(repo)], open_pr=True, branch="main"))
+    assert rep_main.ok is False
+    assert rep_main.pull_requests[0].status == "failed"
+    assert "protected branch" in (rep_main.pull_requests[0].message or "").lower()
+
+    # Custom base branch equal to target branch refused
+    rep_same = run_prism(
+        PrismOptions(paths=[str(repo)], open_pr=True, branch="release-2026", base_branch="release-2026")
+    )
+    assert rep_same.ok is False
+    assert rep_same.pull_requests[0].status == "failed"
+
+    # Remote was never touched
+    assert _git(bare, "rev-parse", "refs/heads/release-2026") == initial_sha
+    assert _git(bare, "branch", "--list", "main") == ""

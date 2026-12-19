@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 import yaml
 
-from core.db_connector.storage import FileMetadataStore
+from irides_core.config.storage import FileMetadataStore
 from irides_enrichment import EnrichmentOptions, run_enrichment
 
 

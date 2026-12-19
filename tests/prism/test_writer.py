@@ -1,4 +1,4 @@
-from irides_prism.writer import write_managed_doc
+from irides_prism.render.writer import write_managed_doc
 
 
 MANAGED_SAMPLE = "---\nmanaged_by: irides\ndoc_type: database\n---\n\n# New\n"

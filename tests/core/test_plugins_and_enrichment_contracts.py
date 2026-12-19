@@ -3,20 +3,20 @@ from unittest.mock import patch
 
 import yaml
 
-from core.db_connector.enrichment_job_store import EnrichmentJobStore
-from core.db_connector.exporting import ExportOptions
-from core.db_connector.models.enrichment_job import EnrichmentJobScope
-from core.db_connector.models.scan_job import ScanStatus
-from core.db_connector.plugins import (
+from irides_core.jobs.enrichment_job_store import EnrichmentJobStore
+from irides_core.contracts.exporting import ExportOptions
+from irides_core.jobs.models.enrichment_job import EnrichmentJobScope
+from irides_core.jobs.models.scan_job import ScanStatus
+from irides_core.contracts.plugins import (
     DiscoveryPlugin,
     EnrichmentPlugin,
     discover_plugins,
     list_plugin_names,
     load_plugin,
 )
-from core.db_connector.storage import FileMetadataStore
+from irides_core.config.storage import FileMetadataStore
 from irides_enrichment.plugin import get_plugin as get_enrichment_plugin
-from irides_prism.plugin import get_plugin as get_prism_plugin
+from irides_prism.core_plugin import get_plugin as get_prism_plugin
 
 
 class _FakePipeline:
@@ -149,6 +149,9 @@ def test_core_plugin_protocols_and_discovery():
 
 
 def test_enrichment_job_store_lifecycle():
+    import pytest
+
+    pytest.importorskip("redis")
     fake_redis = _FakeRedis()
     with patch(
         "irides_core.jobs.enrichment_job_store.redis.Redis",

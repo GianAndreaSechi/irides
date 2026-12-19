@@ -1,7 +1,7 @@
 from unittest.mock import MagicMock, patch
 
-from core.db_connector.models.enrichment_job import EnrichmentJobScope
-from core.db_connector.storage import FileMetadataStore
+from irides_core.jobs.models.enrichment_job import EnrichmentJobScope
+from irides_core.config.storage import FileMetadataStore
 from worker_enrichment.irides_enrichment_worker.main import (
     EnrichmentWorker,
     EnrichmentWorkerSettings,

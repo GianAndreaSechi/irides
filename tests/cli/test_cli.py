@@ -294,7 +294,7 @@ def test_cli_config_target_yaml_and_env_roundtrip(tmp_path, monkeypatch, capsys)
 
 def test_catalog_iter_describe_rebuilds_okf_index_once_per_batch(demo_env):
     from unittest.mock import patch
-    from core.db_connector.exporting import ExportOptions, FileArtifactStore
+    from irides_core.contracts.exporting import ExportOptions, FileArtifactStore
 
     catalog = Catalog(config_file=demo_env["config_file"])
     with patch.object(
@@ -320,7 +320,7 @@ def test_catalog_iter_describe_rebuilds_okf_index_once_per_batch(demo_env):
 
 def test_catalog_iter_describe_fail_fast_vs_collect_errors():
     from unittest.mock import MagicMock
-    from core.db_connector.models import Schema, Table
+    from irides_core.db.models import Schema, Table
 
     cs = MagicMock()
     cs.get_available_configurations.return_value = ["cfg"]
@@ -359,9 +359,9 @@ def test_catalog_iter_describe_fail_fast_vs_collect_errors():
 
 
 def test_connector_manager_discovers_builtin_connectors_under_empty_path(monkeypatch):
-    import core.db_connector.connectors as connectors_pkg
-    from core.db_connector.cache_manager import NullCacheManager
-    from core.db_connector.manager import ConnectorManager
+    import irides_core.db.connectors as connectors_pkg
+    from irides_core.config.cache_manager import NullCacheManager
+    from irides_core.db.manager import ConnectorManager
 
     monkeypatch.setattr(connectors_pkg, "__path__", [])
     monkeypatch.setattr(connectors_pkg, "__file__", None, raising=False)

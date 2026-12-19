@@ -1,8 +1,9 @@
+import json
 from unittest.mock import patch
 
 import yaml
 
-from core.db_connector.storage import FileMetadataStore
+from irides_core.config.storage import FileMetadataStore
 from irides_enrichment import EnrichmentOptions, run_enrichment
 
 
@@ -251,3 +252,255 @@ def test_db_linker_standalone_markdown_pk_fk_and_preformatter(tmp_path):
     assert fm["type"] == "Database Table"
     assert "[[database/local_pg/db_main/public/users|public.users]]" in fm["wikilinks"]
     assert "<!-- irides:enrichment:start -->" in body
+
+
+def _seed_many_tables(store: FileMetadataStore, n: int, schemas=("s1", "s2")) -> None:
+    for i in range(n):
+        schema = schemas[i % len(schemas)]
+        table = f"tbl_{i:03d}"
+        store.save_table_metadata(
+            "cfg_many",
+            "inst_many",
+            schema,
+            table,
+            {
+                "instance_name": "inst_many",
+                "schema_name": schema,
+                "table_name": table,
+                "columns": [
+                    {"name": "id", "data_type": "bigint"},
+                    {"name": f"ref_{i:03d}_id", "data_type": "bigint"},
+                ],
+                "primary_key": {"column_names": ["id"]},
+                "foreign_keys": [],
+            },
+        )
+
+
+def _run_many_ai(monkeypatch, tmp_path, fake, env=None):
+    meta_dir = tmp_path / "metadata"
+    export_dir = tmp_path / "exports"
+    store = FileMetadataStore(base_dir=str(meta_dir), export_dir=str(export_dir))
+    _seed_many_tables(store, 60)
+    for k, v in (env or {}).items():
+        monkeypatch.setenv(k, str(v))
+    with (
+        patch("irides_enrichment.db_linker.LLMJsonClient.has_api_key", return_value=True),
+        patch("irides_enrichment.db_linker.LLMJsonClient.complete_json", side_effect=fake),
+    ):
+        report = run_enrichment(
+            EnrichmentOptions(
+                metadata_dir=str(meta_dir),
+                export_dir=str(export_dir),
+                config_name="cfg_many",
+                include_prism_docs=False,
+                use_ai=True,
+            )
+        )
+    return report, store
+
+
+def test_db_linker_ai_batches_respect_budgets_and_merge(monkeypatch, tmp_path):
+    payloads = []
+
+    def fake(system_prompt, user_payload, context_label=None):
+        data = json.loads(user_payload)
+        payloads.append((data, context_label, len(user_payload)))
+        first = data["tables"][0]
+        return {
+            "implicit_fks": [
+                {
+                    "source_schema": first["schema"],
+                    "source_table": first["table"],
+                    "source_column": "ref_000_id",
+                    "target_schema": data["other_tables"][-1]["schema"] if data.get("other_tables") else first["schema"],
+                    "target_table": data["other_tables"][-1]["table"] if data.get("other_tables") else first["table"],
+                    "target_column": "id",
+                    "confidence": "medium",
+                    "reason": "test",
+                }
+            ],
+            "table_tldrs": {f"{first['schema']}.{first['table']}": f"tldr {first['table']}"},
+        }
+
+    report, _ = _run_many_ai(
+        monkeypatch,
+        tmp_path,
+        fake,
+        env={"IRIDES_ENRICH_BATCH_CHARS": 8000, "IRIDES_ENRICH_BATCH_TABLES": 10},
+    )
+    assert report.ok is True
+    assert len(payloads) > 1
+    for data, label, length in payloads:
+        assert len(data["tables"]) <= 10
+        assert length <= 8000
+        assert "[" in label and "/" in label
+    # cross-batch edges (target taken from other_tables) were accepted
+    assert report.ai_warnings == []
+    # every batch returned one tldr; duplicates/conflicts deduped
+    assert len({d["tables"][0]["table"] for d, _, _ in payloads}) == len(payloads)
+
+
+def test_db_linker_ai_single_small_instance_no_other_tables(monkeypatch, tmp_path):
+    calls = []
+
+    def fake(system_prompt, user_payload, context_label=None):
+        calls.append((json.loads(user_payload), context_label))
+        return {"implicit_fks": [], "table_tldrs": {}}
+
+    meta_dir = tmp_path / "metadata"
+    export_dir = tmp_path / "exports"
+    store = FileMetadataStore(base_dir=str(meta_dir), export_dir=str(export_dir))
+    _seed_catalog_db(store)
+    with (
+        patch("irides_enrichment.db_linker.LLMJsonClient.has_api_key", return_value=True),
+        patch("irides_enrichment.db_linker.LLMJsonClient.complete_json", side_effect=fake),
+    ):
+        run_enrichment(
+            EnrichmentOptions(
+                metadata_dir=str(meta_dir),
+                export_dir=str(export_dir),
+                config_name="cfg_a",
+                include_prism_docs=False,
+                use_ai=True,
+            )
+        )
+    assert len(calls) == 1
+    data, label = calls[0]
+    assert "other_tables" not in data
+    assert label == "db_linker:inst_a"
+
+
+def test_db_linker_ai_batch_failure_isolated(monkeypatch, tmp_path):
+    calls = {"n": 0}
+
+    def fake(system_prompt, user_payload, context_label=None):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("boom")
+        data = json.loads(user_payload)
+        first = data["tables"][0]
+        return {
+            "implicit_fks": [
+                {
+                    "source_schema": first["schema"],
+                    "source_table": first["table"],
+                    "source_column": "ref_000_id",
+                    "target_schema": first["schema"],
+                    "target_table": first["table"],
+                    "target_column": "id",
+                    "confidence": "medium",
+                    "reason": "self",
+                }
+            ],
+            "table_tldrs": {},
+        }
+
+    report, _ = _run_many_ai(
+        monkeypatch,
+        tmp_path,
+        fake,
+        env={"IRIDES_ENRICH_BATCH_CHARS": 8000, "IRIDES_ENRICH_BATCH_TABLES": 10},
+    )
+    assert report.ok is True
+    assert any("batch 2/" in w and "boom" in w for w in report.ai_warnings)
+
+
+def test_db_linker_ai_max_batches_skips_instance(monkeypatch, tmp_path):
+    calls = []
+
+    def fake(*a, **k):
+        calls.append(1)
+        return {}
+
+    report, _ = _run_many_ai(
+        monkeypatch,
+        tmp_path,
+        fake,
+        env={"IRIDES_ENRICH_BATCH_CHARS": 8000, "IRIDES_ENRICH_BATCH_TABLES": 10, "IRIDES_ENRICH_MAX_BATCHES": 1},
+    )
+    assert report.ok is True
+    assert calls == []
+    assert any("IRIDES_ENRICH_MAX_BATCHES=1" in w for w in report.ai_warnings)
+
+
+def test_db_linker_ai_cross_instance_fk_validated(tmp_path):
+    meta_dir = tmp_path / "metadata"
+    export_dir = tmp_path / "exports"
+    store = FileMetadataStore(base_dir=str(meta_dir), export_dir=str(export_dir))
+    for inst in ("mysql_main", "athena_main"):
+        for tbl in ("customers", "orders"):
+            store.save_table_metadata(
+                "cfg_cross",
+                inst,
+                "public",
+                tbl,
+                {
+                    "instance_name": inst,
+                    "schema_name": "public",
+                    "table_name": tbl,
+                    "columns": [
+                        {"name": "id", "data_type": "bigint"},
+                        {"name": "buyer_ref", "data_type": "bigint"},
+                    ],
+                    "primary_key": {"column_names": ["id"]},
+                    "foreign_keys": [],
+                },
+            )
+    cross_response = {
+        "cross_instance_fks": [
+            {
+                "source_instance": "mysql_main",
+                "source_schema": "public",
+                "source_table": "orders",
+                "source_column": "buyer_ref",
+                "target_instance": "athena_main",
+                "target_schema": "public",
+                "target_table": "customers",
+                "target_column": "buyer_ref",
+                "confidence": "medium",
+                "reason": "same logical customers table",
+            },
+            # rejected: unknown table
+            {
+                "source_instance": "mysql_main",
+                "source_schema": "public",
+                "source_table": "orders",
+                "source_column": "buyer_ref",
+                "target_instance": "athena_main",
+                "target_schema": "public",
+                "target_table": "ghost",
+                "target_column": "id",
+                "confidence": "high",
+                "reason": "hallucinated",
+            },
+        ]
+    }
+
+    def fake(system_prompt, user_payload, context_label=None):
+        data = json.loads(user_payload)
+        if "config" in data:
+            return cross_response
+        return {"implicit_fks": [], "table_tldrs": {}}
+
+    with (
+        patch("irides_enrichment.db_linker.LLMJsonClient.has_api_key", return_value=True),
+        patch("irides_enrichment.db_linker.LLMJsonClient.complete_json", side_effect=fake),
+    ):
+        report = run_enrichment(
+            EnrichmentOptions(
+                metadata_dir=str(meta_dir),
+                export_dir=str(export_dir),
+                config_name="cfg_cross",
+                include_prism_docs=False,
+                use_ai=True,
+            )
+        )
+    assert report.ok is True
+    orders = store.get_table_metadata("cfg_cross", "mysql_main", "public", "orders")
+    implicit = orders["enrichment"]["implicit_relationships"]
+    cross = [r for r in implicit if r["source_column"] == "buyer_ref"]
+    assert len(cross) == 1
+    assert cross[0]["origin"] == "ai"
+    assert cross[0]["provenance"] == "ai-unverified"
+    assert "athena_main" in cross[0]["target_table_key"]

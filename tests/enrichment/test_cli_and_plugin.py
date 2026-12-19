@@ -1,7 +1,7 @@
 import json
 from unittest.mock import patch
 
-from core.db_connector.storage import FileMetadataStore
+from irides_core.config.storage import FileMetadataStore
 from irides_cli.main import main as cli_main
 from irides_cli.presentation.parser import build_parser
 from irides_enrichment.cli_plugin import register_cli

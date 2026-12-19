@@ -3,8 +3,8 @@ from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
-from core.db_connector.models.prism_job import PrismJob, PrismJobScope
-from core.db_connector.models.scan_job import ScanStatus
+from irides_core.jobs.models.prism_job import PrismJob, PrismJobScope
+from irides_core.jobs.models.scan_job import ScanStatus
 
 
 def _sample_job() -> PrismJob:

@@ -1,9 +1,16 @@
 import pytest
 from unittest.mock import MagicMock, patch
-from core.db_connector.models import Schema, Table
-from core.db_connector.models.table_details import TableDescription, PrimaryKey
-from core.db_connector.exporting import ExportOptions
+from irides_core.db.models import Schema, Table
+from irides_core.db.models.table_details import TableDescription, PrimaryKey
+from irides_core.contracts.exporting import ExportOptions
 from worker.irides_worker.services.scan_executor_service import ScanExecutorService
+
+
+@pytest.fixture(autouse=True)
+def _isolated_storage(tmp_path, monkeypatch):
+    """Keep any metadata/export writes out of the repository's ./storage."""
+    monkeypatch.setenv("STORAGE_METADATA_DIR", str(tmp_path / "metadata"))
+    monkeypatch.setenv("STORAGE_EXPORT_DIR", str(tmp_path / "exports"))
 
 
 def _make_table_desc(schema: str, table: str) -> TableDescription:
@@ -161,7 +168,7 @@ class TestExecuteAiDocs:
         assert "ai_documentation" not in call_args
 
     def test_ai_docs_reused_when_only_if_changed_and_schema_matches(self, executor, job_store):
-        from core.db_connector.catalog import build_schema_description
+        from irides_core.db.catalog import build_schema_description
 
         expected_schema = build_schema_description(_make_table_desc("mydb", "users"))
         reused_doc = {"summary": "Cached user summary", "column_descriptions": {"id": "PK"}}

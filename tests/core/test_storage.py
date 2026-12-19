@@ -2,8 +2,8 @@ import time
 import stat
 import pytest
 import yaml
-from core.db_connector.exporting import ExportFormat, ExportOptions
-from core.db_connector.storage import (
+from irides_core.contracts.exporting import ExportFormat, ExportOptions
+from irides_core.config.storage import (
     AmbiguousMetadataError,
     FileMetadataStore,
     build_metadata_key,

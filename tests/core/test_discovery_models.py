@@ -1,7 +1,7 @@
 from unittest.mock import MagicMock, patch
 
-from core.db_connector.ai_service import AIDocumentationService, LLMJsonClient
-from core.db_connector.discovery_models import (
+from irides_core.ai.ai_service import AIDocumentationService, LLMJsonClient
+from irides_core.contracts.discovery_models import (
     DatabaseInstanceEntry,
     DatabaseOverviewDoc,
     DatabaseTableEntry,
@@ -103,3 +103,15 @@ def test_llm_json_client_strips_fences_and_parses_json():
     assert res == {"ok": True, "summary": "hi"}
     assert client.last_error is None
     assert isinstance(AIDocumentationService().client, LLMJsonClient)
+
+
+def test_new_optional_fields_have_backwards_compatible_defaults():
+    from irides_core import DatabaseInstanceEntry, DatabaseOverviewDoc, DatabaseTableEntry, DoubtEntry
+
+    assert DatabaseInstanceEntry(db_type="postgres").dependency_only is False
+    tbl = DatabaseTableEntry(table="t")
+    assert tbl.from_fixtures is False and tbl.dynamic is False
+    doc = DatabaseOverviewDoc.model_validate({"project": "p", "instances": [{"db_type": "x"}], "tables": [{"table": "t"}]})
+    assert doc.doubts == []
+    d = DoubtEntry(kind="dynamic_table", subject="s", reason="r")
+    assert d.evidence == []

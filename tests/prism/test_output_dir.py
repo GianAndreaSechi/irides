@@ -70,7 +70,7 @@ def test_open_pr_with_output_dir_updates_repo_and_mirrors_to_vault(tmp_path):
         commit_sha="sha1",
     )
 
-    with patch("irides_prism.runner.get_pr_provider") as mock_provider:
+    with patch("irides_prism.pipeline.runner.get_pr_provider") as mock_provider:
         mock_provider.return_value.open_or_update_pr.return_value = fake_pr
         report = run_prism(
             PrismOptions(

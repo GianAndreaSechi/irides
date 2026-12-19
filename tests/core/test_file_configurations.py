@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from core.db_connector.configurations import (
+from irides_core.config.configurations import (
     discover_config_file,
     load_file_configurations,
     get_db_configurations,

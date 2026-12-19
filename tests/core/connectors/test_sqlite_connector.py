@@ -1,6 +1,6 @@
 import pytest
 import sqlite3
-from core.db_connector.connectors.sqlite import SQLiteConnector
+from irides_core.db.connectors.sqlite import SQLiteConnector
 from loguru import logger
 
 

@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from irides_cli.main import main as cli_main
 from irides_cli.presentation.parser import build_parser
-from irides_prism.cli_plugin import register_cli
+from irides_prism.cli.plugin import register_cli
 
 
 def test_cli_builds_cleanly_without_plugins():

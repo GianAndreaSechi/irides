@@ -1,6 +1,6 @@
 from unittest.mock import MagicMock, patch
 
-from core.db_connector.models.prism_job import PrismJobScope
+from irides_core.jobs.models.prism_job import PrismJobScope
 from irides_prism.models import FileWriteOutcome, PrismReport, ProjectPrismResult
 from worker_prism.irides_prism_worker.main import PrismScanWorker, PrismWorkerSettings
 from worker_prism.irides_prism_worker.services.prism_executor_service import (

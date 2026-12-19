@@ -2,9 +2,9 @@ import pytest
 from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 
-from core.db_connector.models import Instance, Schema, Table
-from core.db_connector.models.table_details import TableDescription
-from core.db_connector.models.scan_job import ScanJob, ScanScope, ScanStatus
+from irides_core.db.models import Instance, Schema, Table
+from irides_core.db.models.table_details import TableDescription
+from irides_core.jobs.models.scan_job import ScanJob, ScanScope, ScanStatus
 from datetime import datetime, timezone
 
 

@@ -1,6 +1,6 @@
 import json
 
-from irides_prism.cli_standalone import build_standalone_parser, main as prism_main
+from irides_prism.cli.standalone import build_standalone_parser, main as prism_main
 
 
 def test_standalone_cli_parser_has_no_irides_cli_dependency():
@@ -50,3 +50,31 @@ def test_standalone_cli_main_runs_and_enforces_unmanaged_conflict(
     assert rc_forced == 0
     capsys.readouterr()
     assert "managed_by: irides" in (repo_dir / "database.md").read_text(encoding="utf-8")
+
+
+def test_max_depth_option_default_and_value():
+    from irides_prism.cli.standalone import options_from_args
+
+    parser = build_standalone_parser()
+    assert options_from_args(parser.parse_args(["x"])).max_depth == 5
+    assert options_from_args(parser.parse_args(["x", "--max-depth", "3"])).max_depth == 3
+
+
+def test_max_depth_option_rejects_out_of_range():
+    import pytest
+
+    parser = build_standalone_parser()
+    for bad in ("0", "9", "abc"):
+        with pytest.raises(SystemExit):
+            parser.parse_args(["x", "--max-depth", bad])
+
+
+def test_prism_options_max_depth_validation():
+    import pytest
+    from irides_prism.models import PrismOptions
+    from pydantic import ValidationError
+
+    assert PrismOptions().max_depth == 5
+    for bad in (0, 9):
+        with pytest.raises(ValidationError):
+            PrismOptions(max_depth=bad)

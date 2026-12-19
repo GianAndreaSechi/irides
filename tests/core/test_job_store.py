@@ -1,8 +1,11 @@
 import pytest
 from unittest.mock import patch
-from core.db_connector.job_store import JobStore
-from core.db_connector.models.scan_job import ScanScope, ScanStatus
-from core.db_connector.exporting import ExportFormat, ExportOptions
+
+pytest.importorskip("redis")
+
+from irides_core.jobs.job_store import JobStore
+from irides_core.jobs.models.scan_job import ScanScope, ScanStatus
+from irides_core.contracts.exporting import ExportFormat, ExportOptions
 
 try:
     import fakeredis  # type: ignore
@@ -188,7 +191,7 @@ def job_store():
         if fakeredis is not None
         else _InMemoryRedis(decode_responses=True)
     )
-    with patch("core.db_connector.job_store.redis.Redis", return_value=fake):
+    with patch("irides_core.jobs.job_store.redis.Redis", return_value=fake):
         store = JobStore(prefix="test")
     return store
 
@@ -330,7 +333,7 @@ class TestResults:
             spy_lrange.assert_not_called()
 
     def test_heartbeat_resets_pel_idle_when_message_id_passed(self, job_store):
-        from core.db_connector.job_store import CONSUMER_GROUP
+        from irides_core.jobs.job_store import CONSUMER_GROUP
 
         job = job_store.enqueue(SCOPE)
         stream_key = job_store._stream_key()
