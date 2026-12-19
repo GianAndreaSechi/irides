@@ -4,13 +4,18 @@ import json
 import sys
 from pathlib import Path
 from typing import Any, List, Optional
-from dotenv import load_dotenv
+from irides_core.config import load_cwd_dotenv, load_explicit_dotenv
 
-from core.db_connector.manifest import build_reverse_links, validate_project_manifest
+from irides_core.security.redaction import redact_secrets
+from irides_core.contracts.manifest import build_reverse_links, validate_project_manifest
 from irides_cli.controllers.config_controller import ConfigController
 from irides_cli.controllers.init_controller import InitController
 from irides_cli.controllers.introspection_controller import IntrospectionController
 from irides_cli.controllers.metadata_controller import MetadataController
+from irides_cli.dto.results import DescribeResult
+from irides_cli.exit_codes import EXIT_AI_FAILURE, EXIT_ERROR
+from irides_cli.presentation.describe_report import format_describe_errors
+from irides_cli.presentation.ai_report import format_ai_report
 from irides_cli.presentation.parser import build_parser
 
 
@@ -61,7 +66,7 @@ def run(args: Any) -> Any:
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
 
-    load_dotenv(dotenv_path=Path.cwd() / ".env")
+    load_cwd_dotenv()
 
     env_file = getattr(args, "env_file", None)
     if env_file:
@@ -74,21 +79,37 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"irides: Environment file not found: {env_file}", file=sys.stderr)
             return 1
         if env_path.is_file():
-            load_dotenv(dotenv_path=env_path, override=True)
+            load_explicit_dotenv(env_path)
 
     try:
         result = run(args)
         if result is None:
             raise ValueError("No metadata found.")
+        ai_report = None
+        describe_errors: List[str] = []
+        if isinstance(result, DescribeResult):
+            ai_report = result.ai_report
+            describe_errors = result.errors
+            result = result.tables
         print_json(result)
+        if describe_errors:
+            for line in format_describe_errors(describe_errors):
+                print(line, file=sys.stderr)
+            if not result:
+                return EXIT_ERROR
+        if ai_report is not None:
+            for line in format_ai_report(ai_report):
+                print(line, file=sys.stderr)
+            if ai_report.should_fail:
+                return EXIT_AI_FAILURE
         if getattr(result, "valid", True) is False or getattr(result, "ok", True) is False:
             return 1
         return 0
     except (ConnectionError, ValueError, FileNotFoundError, json.JSONDecodeError) as error:
-        print(f"irides: {error}", file=sys.stderr)
+        print(f"irides: {redact_secrets(str(error))}", file=sys.stderr)
         return 1
     except Exception as error:
-        print(f"irides: unexpected error: {error}", file=sys.stderr)
+        print(f"irides: unexpected error: {redact_secrets(str(error))}", file=sys.stderr)
         return 1
 
 

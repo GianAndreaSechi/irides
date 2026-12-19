@@ -1,10 +1,15 @@
 """Controller that maps parsed CLI arguments into introspection DTOs."""
 
 import argparse
+import os
 from typing import Any
 
 from irides_cli.dto.requests import DescribeRequest, ScopeRequest, TablesRequest
 from irides_cli.services.introspection_service import IntrospectionService
+
+
+def _env_flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"true", "1", "yes"}
 
 
 class IntrospectionController:
@@ -59,5 +64,9 @@ class IntrospectionController:
                 export_markdown=args.export_markdown,
                 export_okf=args.export_okf,
                 preformat=args.preformat,
+                fail_on_ai_error=bool(getattr(args, "fail_on_ai_error", False))
+                or _env_flag("IRIDES_FAIL_ON_AI_ERROR"),
+                continue_on_error=bool(getattr(args, "continue_on_error", False))
+                or _env_flag("IRIDES_DESCRIBE_CONTINUE_ON_ERROR"),
             )
         )

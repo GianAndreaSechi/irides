@@ -3,7 +3,7 @@
 import json
 from typing import Any, Dict
 
-from core.db_connector.configurations import (
+from irides_core.config.configurations import (
     get_db_configurations,
     get_env_variables,
     mask_configurations,

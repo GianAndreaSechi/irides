@@ -17,11 +17,12 @@ The CLI is organized by responsibility:
 
 ```bash
 # Install from PyPI:
-pip install irides-cli
+pip install "irides-cli>=0.3.0"
 # With Prism, Enrichment, and Redis support:
 pip install "irides-cli[prism]"
 pip install "irides-cli[enrichment]"
-pip install "irides-cli[all]"
+pip install "irides-cli[agent]"       # opt-in agentic mode for prism + enrichment (google-re2, litellm)
+pip install "irides-cli[all]"         # Redis + prism[all] + enrichment[agent] (0.3.0)
 
 # Or editable install from this monorepo:
 pip install -e ./packages/core -e ./packages/cli -e ./packages/prism -e ./packages/enrichment
@@ -102,6 +103,8 @@ Available options for `describe`:
 - `--generate-ai-docs`: generate domain summary and column descriptions via LiteLLM.
 - `--no-save-metadata`: skip saving the canonical JSON metadata file (exports are still generated if enabled).
 - `--only-if-changed`: skip writing if the schema is identical to the stored version.
+- `--fail-on-ai-error` (env `IRIDES_FAIL_ON_AI_ERROR=true|1|yes`): with `--generate-ai-docs`, exit with code `3` after saving/printing everything if AI generation failed for any table. A summary (`AI generated: G, reused: R, failed: F / M tables`) is always printed to stderr when AI docs are requested. With `--only-if-changed`, tables whose AI generation previously failed are retried.
+- `--continue-on-error` (env `IRIDES_DESCRIBE_CONTINUE_ON_ERROR=true|1|yes`): do not abort on the first error. Errors are isolated per config, instance (catalog), schema and table, so a failing catalog does not skip the others; the remaining tables are still described and saved/exported. Error messages in the describe summary are redacted and printed to stderr as `irides: describe errors: N` followed by up to 20 errors (each collapsed to one line and truncated to 300 chars) and `... and K more` if there are more. The CLI's top-level error message (fail-fast mode) is redacted too; driver/connector log lines (loguru) may still contain raw connection details. Exit code: `1` if no table was described and there were errors, otherwise `0`; with `--fail-on-ai-error`, exit code `3` (AI generation failed) takes precedence. Without the flag the run aborts on the first error with exit code `1`.
 - `--no-export-markdown`: disable the default Markdown export.
 - `--no-export-okf`: disable the default OKF catalog bundle generation.
 - `--no-preformat`: export full metadata instead of the essential deterministic record.

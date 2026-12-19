@@ -4,7 +4,7 @@ import argparse
 import json
 from typing import Any
 
-from core.db_connector.exporting import ExportFormat, ExportOptions
+from irides_core.contracts.exporting import ExportFormat, ExportOptions
 from irides_cli.dto.requests import MetadataUpdateRequest, PageRequest
 from irides_cli.services.metadata_service import MetadataService
 
