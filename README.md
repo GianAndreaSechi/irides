@@ -14,7 +14,8 @@ You can use `irides` locally from the CLI or Python without starting Redis, Dock
 
 ```bash
 # From PyPI (recommended):
-pip install "irides-cli[all]"
+pip install "irides-cli[all]"      # 0.3.0: core[redis] + prism[all] + enrichment[agent]
+# pip install "irides-cli[agent]"  # only the opt-in agentic extras (google-re2, litellm)
 
 # Or editable install from this monorepo:
 pip install -e ./packages/core -e ./packages/cli -e ./packages/prism -e ./packages/enrichment
@@ -153,7 +154,8 @@ irides/
 
 ```bash
 # From PyPI (standalone binary `irides-prism`, or as `irides prism` plugin):
-pip install irides-prism
+pip install "irides-prism>=0.3.0"
+pip install "irides-prism[agent]"   # opt-in --agentic mode (litellm + google-re2)
 pip install "irides-cli[prism]"
 
 # Or editable from this monorepo:
@@ -411,7 +413,7 @@ A browser-based interface is available at `GET /ui`. It connects to the same Fas
 | **DuckDB** | `duckdb` | `duckdb` | Yes (`duckdb_constraints`) | Yes (`duckdb_constraints`, composite positional pairing) | Yes (`duckdb_indexes`) | No | File databases opened with `read_only=True`; `:memory:` opened read-write. |
 | **MongoDB** | `mongodb` | `mongo` | `_id` inferred | No | Yes (`index_information`) | No | Schema inferred by sampling up to 100 documents per collection. |
 | **Amazon DynamoDB** | `dynamodb` | `aws` | Yes (`KeySchema` HASH/RANGE) | No | Yes (`GlobalSecondaryIndexes` & `LocalSecondaryIndexes` preserved in exports) | No | Only declared key attributes are returned by `DescribeTable`; GSI/LSI attributes are nullable. |
-| **Amazon Athena** | `athena` | `aws` | No | No | No | Yes (`PartitionKeys` via Glue) | Uses AWS Glue Data Catalog (`get_databases` / `get_tables`). |
+| **Amazon Athena** | `athena` | `aws` | No | No | No | Yes (`PartitionKeys` via Athena `GetTableMetadata`) | Uses the catalog-aware Athena metadata API (`ListDataCatalogs` / `ListDatabases` / `ListTableMetadata` / `GetTableMetadata`); every data catalog (including federated/cross-account) is an instance. Requires `athena:GetTableMetadata`. |
 | **Trino / Presto** | `trino` / `presto` | `trino` | Best-effort | No | No | No | Instances represent catalogs (`SHOW CATALOGS`); column metadata via `DESCRIBE`. |
 
 ---
@@ -548,7 +550,7 @@ DB_TARGET_<KEY>_SESSION_PROPERTIES={}       # optional JSON object
 ```env
 DB_TARGET_<KEY>_TYPE=athena
 DB_TARGET_<KEY>_REGION=                     # required
-DB_TARGET_<KEY>_CATALOG=AwsDataCatalog      # optional
+DB_TARGET_<KEY>_CATALOG=AwsDataCatalog      # optional; only used for cache/auth fingerprint (all Athena data catalogs are listed as instances)
 DB_TARGET_<KEY>_S3_OUTPUT=                  # optional for metadata operations
 DB_TARGET_<KEY>_AWS_ACCESS_KEY_ID=          # optional; falls back to global AWS env/IAM
 DB_TARGET_<KEY>_AWS_SECRET_ACCESS_KEY=      # optional; falls back to global AWS env/IAM
@@ -586,7 +588,7 @@ Empty optional variables are treated as unset, so connector defaults still apply
 
 Set `generate_ai_docs=true` on `/describe` or `/scan` requests to generate `ai_documentation` via LiteLLM. Results include:
 - `ai_documentation`: generated summary and column descriptions, or `null` if generation fails.
-- `ai_generation_status`: `generated` or `failed`.
+- `ai_generation_status`: `generated`, `failed`, `reused` (unchanged schema with `only_if_changed`), or `stale` (stored AI docs kept after the schema changed without a new AI run; regenerated on the next AI run).
 - `ai_generation_error`: provider/import/network error detail when generation fails.
 
 Relevant environment variables:
@@ -596,6 +598,8 @@ Relevant environment variables:
 | `LITELLM_MODEL` | `gpt-4o-mini` | LiteLLM model name |
 | `LITELLM_API_KEY` | *(none)* | Optional provider API key override |
 | `LITELLM_API_BASE` | *(none)* | Optional custom LiteLLM API base URL |
+| `IRIDES_FAIL_ON_AI_ERROR` | `false` | CLI: `true`/`1`/`yes` makes `irides describe --generate-ai-docs` exit with code 3 when AI generation fails for any table (same as `--fail-on-ai-error`) |
+| `IRIDES_DESCRIBE_CONTINUE_ON_ERROR` | `false` | CLI: `true`/`1`/`yes` makes `irides describe` continue past per-config/instance/schema/table errors (same as `--continue-on-error`); exit code 1 only if no table was described |
 | `STORAGE_METADATA_DIR` | `storage/metadata` | File metadata JSON output directory |
 | `STORAGE_EXPORT_DIR` | `storage/exports` | Directory for generated Markdown and OKF exports |
 | `METADATA_STORE_TYPE` | `file` | Metadata store backend (`file`; `s3`/`athena` planned) |

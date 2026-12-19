@@ -20,6 +20,13 @@ class PrismScanRequest(BaseModel):
         default_factory=list,
         description="Optional explicit subproject directories within a monorepo.",
     )
+    # Literals mirror irides_core.PRISM_DISCOVERY_{DEFAULT,MIN,MAX}_MAX_DEPTH (this package does not import irides_core).
+    max_depth: int = Field(
+        default=5,
+        ge=1,
+        le=8,
+        description="Maximum directory depth for subproject discovery in auto/monorepo mode.",
+    )
     output_dir: Optional[str] = Field(
         default=None,
         description="Optional central vault directory where <project>/database.md and technology.md are stored.",
@@ -36,6 +43,27 @@ class PrismScanRequest(BaseModel):
         default=None,
         description="Optional LiteLLM model override.",
     )
+    ai_max_chars: Optional[int] = Field(default=None, gt=0, le=200_000, description="Total characters of code excerpts sent to the AI.")
+    ai_max_files: Optional[int] = Field(default=None, gt=0, le=100, description="Maximum number of files sent to the AI.")
+    ai_file_chars: Optional[int] = Field(default=None, gt=0, le=20_000, description="Maximum excerpt characters per file.")
+    ai_strategy: Optional[Literal["single", "map-reduce"]] = Field(
+        default=None, description="AI strategy: single call or per-module map-reduce."
+    )
+    ai_max_calls: Optional[int] = Field(default=None, gt=0, le=32, description="Maximum per-module calls in map-reduce mode.")
+    ai_keep_unverified: Optional[bool] = Field(
+        default=None,
+        description="Keep AI additions whose citation cannot be verified (low confidence). Unsafe for untrusted repositories.",
+    )
+    ai_temperature: Optional[float] = Field(default=None, ge=0, le=2, description="AI sampling temperature (default 0).")
+    ai_max_tokens: Optional[int] = Field(default=None, gt=0, le=32_000, description="Maximum completion tokens per AI call.")
+    agentic: Optional[bool] = Field(
+        default=None,
+        description="Opt-in agentic mode: a bounded tool-calling agent investigates the repository (read-only). Default off (worker PRISM_AGENTIC).",
+    )
+    agent_max_steps: Optional[int] = Field(default=None, gt=0, le=50, description="Maximum agent steps (default 15).")
+    agent_timeout: Optional[float] = Field(default=None, gt=0, le=900, description="Agent wall-clock timeout in seconds (default 300).")
+    agent_max_tokens: Optional[int] = Field(default=None, gt=0, le=1_000_000, description="Agent total token budget (default 200000).")
+    agent_model: Optional[str] = Field(default=None, description="Model for the agent (default LITELLM_AGENT_MODEL, then LITELLM_MODEL).")
     force: bool = Field(
         default=False,
         description="Overwrite pre-existing database.md/technology.md even if not managed by Irides.",

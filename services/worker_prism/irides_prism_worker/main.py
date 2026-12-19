@@ -12,7 +12,7 @@ Run:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import os
 import signal
 import socket
@@ -20,9 +20,8 @@ from typing import Dict
 
 from loguru import logger
 
-from core.db_connector.configurations import ensure_dotenv_loaded
-from core.db_connector.models.prism_job import PrismJobScope
-from core.db_connector.prism_job_store import PrismJobStore
+from irides_core.config.configurations import ensure_dotenv_loaded
+from irides_core import PrismJobScope, PrismJobStore
 from worker_prism.irides_prism_worker.services.prism_executor_service import (
     PrismExecutorService,
 )
@@ -32,16 +31,16 @@ ensure_dotenv_loaded()
 
 @dataclass
 class PrismWorkerSettings:
-    redis_host: str = os.getenv("REDIS_HOST", "localhost")
-    redis_port: int = int(os.getenv("REDIS_PORT", 6379))
-    redis_db: int = int(os.getenv("REDIS_DB", 0))
-    cache_prefix: str = os.getenv("CACHE_KEY_PREFIX", "irides")
-    redis_socket_connect_timeout: float = float(
-        os.getenv("REDIS_SOCKET_CONNECT_TIMEOUT_SECONDS", 2)
+    redis_host: str = field(default_factory=lambda: os.getenv("REDIS_HOST", "localhost"))
+    redis_port: int = field(default_factory=lambda: int(os.getenv("REDIS_PORT", 6379)))
+    redis_db: int = field(default_factory=lambda: int(os.getenv("REDIS_DB", 0)))
+    cache_prefix: str = field(default_factory=lambda: os.getenv("CACHE_KEY_PREFIX", "irides"))
+    redis_socket_connect_timeout: float = field(
+        default_factory=lambda: float(os.getenv("REDIS_SOCKET_CONNECT_TIMEOUT_SECONDS", 2))
     )
-    stream_block_ms: int = int(os.getenv("WORKER_STREAM_BLOCK_MS", 5000))
-    default_output_dir: str = os.getenv("STORAGE_PRISM_DIR", "storage/prism")
-    consumer_name: str = f"{socket.gethostname()}-{os.getpid()}"
+    stream_block_ms: int = field(default_factory=lambda: int(os.getenv("WORKER_STREAM_BLOCK_MS", 5000)))
+    default_output_dir: str = field(default_factory=lambda: os.getenv("STORAGE_PRISM_DIR", "storage/prism"))
+    consumer_name: str = field(default_factory=lambda: f"{socket.gethostname()}-{os.getpid()}")
 
 
 class PrismScanWorker:

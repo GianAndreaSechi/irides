@@ -2,14 +2,29 @@
 
 from __future__ import annotations
 
-from typing import List, Literal, Optional
-from pydantic import BaseModel, Field
+from typing import Any, List, Literal, Optional
+from pydantic import BaseModel, Field, model_serializer
 
 from .exporting.artifact_store import extract_frontmatter
 
 
 ConfidenceLevel = Literal["high", "medium", "low"]
 TableUsageType = Literal["read", "write", "ddl", "unknown"]
+DoubtKind = Literal[
+    "dependency_only_instance",
+    "low_confidence_instance",
+    "inferred_db_type",
+    "fixture_only_table",
+    "dynamic_table",
+    "unparsed_sql",
+    "system_catalog_access",
+    "php_no_connection",
+    "orm_no_tables",
+    "ai_unverified",
+    "ai_suggested_removal",
+]
+Provenance = Literal["rule", "ai-verified", "ai-unverified", "override"]
+"""Where an entry comes from: deterministic rule (default), AI + verified citation, AI without verification, manual override."""
 
 
 class DocEvidence(BaseModel):
@@ -30,6 +45,9 @@ class DatabaseInstanceEntry(BaseModel):
     port: Optional[int] = None
     environment: Optional[str] = None
     confidence: ConfidenceLevel = "medium"
+    dependency_only: bool = False
+    """True when the instance is only backed by dependency manifests / technology stack (no concrete usage)."""
+    provenance: Provenance = "rule"
     evidence: List[DocEvidence] = Field(default_factory=list)
 
 
@@ -42,7 +60,34 @@ class DatabaseTableEntry(BaseModel):
     db_type: Optional[str] = None
     usage: List[TableUsageType] = Field(default_factory=list)
     confidence: ConfidenceLevel = "medium"
+    from_fixtures: bool = False
+    """True when ALL evidence comes from tests/fixtures/examples paths."""
+    dynamic: bool = False
+    """True when the table name is a template (e.g. ``orders_{context}``) kept literally."""
+    provenance: Provenance = "rule"
     evidence: List[DocEvidence] = Field(default_factory=list)
+
+
+class DoubtEntry(BaseModel):
+    """Something the static scan could not establish with confidence and that should be verified."""
+
+    kind: DoubtKind
+    subject: str
+    reason: str
+    evidence: List[DocEvidence] = Field(default_factory=list)
+    resolved: bool = False
+    """True when an agent resolved the doubt with a verified citation (the doubt is kept, never deleted)."""
+    resolution: Optional[str] = None
+    """Short explanation of the resolution (only set when ``resolved``)."""
+
+    @model_serializer(mode="wrap")
+    def _omit_unresolved_fields(self, handler: Any) -> Any:
+        """Keep documents without resolutions byte-identical to the pre-``resolved`` schema."""
+        data = handler(self)
+        if isinstance(data, dict) and not data.get("resolved"):
+            data.pop("resolved", None)
+            data.pop("resolution", None)
+        return data
 
 
 class DatabaseOverviewDoc(BaseModel):
@@ -59,6 +104,7 @@ class DatabaseOverviewDoc(BaseModel):
     summary: Optional[str] = None
     instances: List[DatabaseInstanceEntry] = Field(default_factory=list)
     tables: List[DatabaseTableEntry] = Field(default_factory=list)
+    doubts: List[DoubtEntry] = Field(default_factory=list)
 
 
 class TechnologyEntry(BaseModel):
@@ -70,6 +116,7 @@ class TechnologyEntry(BaseModel):
     version: Optional[str] = None
     purpose: Optional[str] = None
     confidence: ConfidenceLevel = "medium"
+    provenance: Provenance = "rule"
     evidence: List[DocEvidence] = Field(default_factory=list)
 
 

@@ -220,6 +220,6 @@ examples/sqlite_demo/demo.sqlite
 .Spotlight-V100
 .Trashes
 
-dev-workspace/
+dev-workspace/.env
 
 pypi-install.md

@@ -27,6 +27,8 @@ class DescribeRequest(TablesRequest):
     export_markdown: bool = True
     export_okf: bool = True
     preformat: bool = True
+    fail_on_ai_error: bool = False
+    continue_on_error: bool = False
 
 
 @dataclass(frozen=True)

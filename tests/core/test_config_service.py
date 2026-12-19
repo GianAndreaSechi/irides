@@ -1,7 +1,7 @@
 import pytest
 from unittest.mock import MagicMock, patch
-from core.db_connector.config_service import ConfigService
-from core.db_connector.models import Instance, Schema
+from irides_core.config.config_service import ConfigService
+from irides_core.db.models import Instance, Schema
 
 DB_CONFIGS = {
     "mysql_dev": {
@@ -40,7 +40,7 @@ def connector_manager(mock_connector):
 @pytest.fixture
 def config_service(connector_manager):
     with patch(
-        "core.db_connector.config_service.get_db_configurations",
+        "irides_core.config.config_service.get_db_configurations",
         return_value=DB_CONFIGS,
     ):
         return ConfigService(connector_manager)

@@ -12,7 +12,7 @@ class EnrichmentPluginImpl:
     """EnrichmentPlugin implementation exposing `irides-enrichment` via `irides_core`."""
 
     name = "enrichment"
-    version = "0.2.0"
+    version = "0.4.0"
     capability = "enrichment"
 
     def run(self, options: EnrichmentOptions | dict[str, Any]) -> EnrichmentReport:

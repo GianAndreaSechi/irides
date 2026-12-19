@@ -6,6 +6,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
+import html
 import re
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -47,6 +48,21 @@ class DatabaseDocNode:
     tldr: Optional[str] = None
 
 
+# Markers appended by irides-prism to type/table cells (e.g. "`t_{x}` _(dynamic)_", "x _(AI, unverified)_", "x _(override)_").
+# Tolerates Markdown-escaped underscores (``\_(...)\_``) written by the escaping scheme of the renderer.
+_PRISM_MARKER_RE = re.compile(
+    r"\s*\\?_\((?:dependency only|dynamic|fixtures only|AI, verified|AI, unverified|AI|override)\)\\?_"
+)
+_UNESCAPED_PIPE_RE = re.compile(r"(?<!\\)\|")
+_MD_ESCAPE_RE = re.compile(r"\\([\\|`*_\[\]])")
+
+
+def _clean_cell(raw: str) -> str:
+    """Normalise a generated table cell: drop prism markers, code-span backticks and Markdown/HTML escaping."""
+    cell = _PRISM_MARKER_RE.sub("", raw).strip().strip("`")
+    return html.unescape(_MD_ESCAPE_RE.sub(r"\1", cell)).strip()
+
+
 def _parse_markdown_database_mentions(
     body: str,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -68,7 +84,10 @@ def _parse_markdown_database_mentions(
         if not stripped.startswith("|"):
             continue
 
-        cells = [c.strip().strip("`") for c in stripped.strip("|").split("|")]
+        inner = stripped[1:]
+        if inner.endswith("|") and not inner.endswith("\\|"):
+            inner = inner[:-1]
+        cells = [_clean_cell(c) for c in _UNESCAPED_PIPE_RE.split(inner)]
         if not cells or set(cells[0]) <= {"-", " ", ":"}:
             continue
         first_low = cells[0].lower()
@@ -103,9 +122,20 @@ def _parse_markdown_database_mentions(
 
 
 def _extract_body_identifiers(body: str) -> List[str]:
-    """Extract candidate `schema.table`, `cfg::schema::table`, or bare table identifiers."""
+    """Extract candidate `schema.table`, `cfg::schema::table`, or bare table identifiers.
+
+    The generated `Doubts / to verify` section is skipped: it lists subjects to verify, not references.
+    """
+    kept: List[str] = []
+    in_doubts = False
+    for line in body.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            in_doubts = bool(re.match(r"^#{1,6}\s+Doubts\s*/\s*to verify\b", stripped, re.IGNORECASE))
+        if not in_doubts:
+            kept.append(line)
     tokens: List[str] = []
-    for m in re.finditer(r"`([A-Za-z0-9_.\-:]+)`", body):
+    for m in re.finditer(r"`([A-Za-z0-9_.\-:]+)`", "\n".join(kept)):
         tokens.append(m.group(1))
     return tokens
 
@@ -388,6 +418,93 @@ def _ai_enrich_database_doc(
     return extra_links, tldr
 
 
+def apply_table_link(
+    doc: DatabaseDocNode,
+    tbl_node: TableNode,
+    usage: List[str],
+    reason: str,
+    *,
+    origin: str,
+    confidence: str,
+    provenance: Optional[str] = None,
+) -> None:
+    """Add the ``uses_table`` link doc -> catalog table and the reverse ``used_by_project`` link."""
+    # Base instance & schema links for the referenced DB catalog node
+    doc.wikilinks.extend(
+        [
+            WikiLink(
+                target=db_instance_target(tbl_node.config_name, tbl_node.instance_name),
+                alias=tbl_node.instance_name,
+                relation="instance",
+                confidence="high",
+                origin="explicit",
+            ),
+            WikiLink(
+                target=db_schema_target(
+                    tbl_node.config_name, tbl_node.instance_name, tbl_node.schema_name
+                ),
+                alias=f"{tbl_node.instance_name}.{tbl_node.schema_name}",
+                relation="schema",
+                confidence="high",
+                origin="explicit",
+            ),
+        ]
+    )
+    tbl_wl = make_table_wikilink(
+        tbl_node.config_name,
+        tbl_node.instance_name,
+        tbl_node.schema_name,
+        tbl_node.table_name,
+        relation="uses_table",
+        confidence=confidence,  # type: ignore[arg-type]
+        origin=origin,  # type: ignore[arg-type]
+        reason=reason,
+    )
+    if provenance:
+        tbl_wl = tbl_wl.model_copy(update={"provenance": provenance})
+    doc.wikilinks.append(tbl_wl)
+    doc.linked_tables.append(
+        {
+            "config_name": tbl_node.config_name,
+            "instance_name": tbl_node.instance_name,
+            "schema_name": tbl_node.schema_name,
+            "table_name": tbl_node.table_name,
+            "instance": tbl_node.instance_name,
+            "schema": tbl_node.schema_name,
+            "table": tbl_node.table_name,
+            "wikilink": tbl_wl.to_wikilink(),
+            "usage": usage,
+            "origin": origin,
+            "reason": reason,
+            **({"provenance": provenance} if provenance else {}),
+        }
+    )
+
+    # Reverse link onto the DB table node
+    proj_wl = make_prism_wikilink(
+        doc.project_key,
+        project_name=doc.project_name,
+        doc_type="database",
+        relation="used_by_project",
+        confidence=confidence,  # type: ignore[arg-type]
+        origin=origin,  # type: ignore[arg-type]
+        reason=reason,
+    )
+    if provenance:
+        proj_wl = proj_wl.model_copy(update={"provenance": provenance})
+    tbl_node.wikilinks.append(proj_wl)
+    tbl_node.used_by.append(
+        {
+            "project": doc.project_name,
+            "project_key": doc.project_key,
+            "wikilink": proj_wl.to_wikilink(),
+            "usage": usage,
+            "origin": origin,
+            **({"provenance": provenance} if provenance else {}),
+        }
+    )
+
+
 @dataclass
 class DatabaseMdLinkerResult:
     docs: List[DatabaseDocNode]
@@ -475,74 +592,7 @@ def link_database_md_docs(
             confidence: str,
         ) -> None:
             nonlocal catalog_links_created
-            # Base instance & schema links for the referenced DB catalog node
-            doc.wikilinks.extend(
-                [
-                    WikiLink(
-                        target=db_instance_target(tbl_node.config_name, tbl_node.instance_name),
-                        alias=tbl_node.instance_name,
-                        relation="instance",
-                        confidence="high",
-                        origin="explicit",
-                    ),
-                    WikiLink(
-                        target=db_schema_target(
-                            tbl_node.config_name, tbl_node.instance_name, tbl_node.schema_name
-                        ),
-                        alias=f"{tbl_node.instance_name}.{tbl_node.schema_name}",
-                        relation="schema",
-                        confidence="high",
-                        origin="explicit",
-                    ),
-                ]
-            )
-            tbl_wl = make_table_wikilink(
-                tbl_node.config_name,
-                tbl_node.instance_name,
-                tbl_node.schema_name,
-                tbl_node.table_name,
-                relation="uses_table",
-                confidence=confidence,  # type: ignore[arg-type]
-                origin=origin,  # type: ignore[arg-type]
-                reason=reason,
-            )
-            doc.wikilinks.append(tbl_wl)
-            doc.linked_tables.append(
-                {
-                    "config_name": tbl_node.config_name,
-                    "instance_name": tbl_node.instance_name,
-                    "schema_name": tbl_node.schema_name,
-                    "table_name": tbl_node.table_name,
-                    "instance": tbl_node.instance_name,
-                    "schema": tbl_node.schema_name,
-                    "table": tbl_node.table_name,
-                    "wikilink": tbl_wl.to_wikilink(),
-                    "usage": usage,
-                    "origin": origin,
-                    "reason": reason,
-                }
-            )
-
-            # Reverse link onto the DB table node
-            proj_wl = make_prism_wikilink(
-                doc.project_key,
-                project_name=doc.project_name,
-                doc_type="database",
-                relation="used_by_project",
-                confidence=confidence,  # type: ignore[arg-type]
-                origin=origin,  # type: ignore[arg-type]
-                reason=reason,
-            )
-            tbl_node.wikilinks.append(proj_wl)
-            tbl_node.used_by.append(
-                {
-                    "project": doc.project_name,
-                    "project_key": doc.project_key,
-                    "wikilink": proj_wl.to_wikilink(),
-                    "usage": usage,
-                    "origin": origin,
-                }
-            )
+            apply_table_link(doc, tbl_node, usage, reason, origin=origin, confidence=confidence)
             catalog_links_created += 1
 
         for tbl_node, usage, reason in matched:

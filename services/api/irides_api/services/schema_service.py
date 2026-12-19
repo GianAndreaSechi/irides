@@ -1,9 +1,9 @@
 from typing import List, Optional
 
-from core.db_connector.catalog import Catalog
-from core.db_connector.config_service import ConfigService
-from core.db_connector.manager import ConnectorManager
-from core.db_connector.models import Schema
+from irides_core.db.catalog import Catalog
+from irides_core.config.config_service import ConfigService
+from irides_core.db.manager import ConnectorManager
+from irides_core.db.models import Schema
 
 
 class SchemaService:

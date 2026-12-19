@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from irides_core import EnrichmentAgentOptionsMixin
 
 
-class EnrichmentRequest(BaseModel):
+class EnrichmentRequest(EnrichmentAgentOptionsMixin):
     paths: List[str] = Field(
         default_factory=list,
         description="Optional standalone Markdown directories or files (including database.md).",

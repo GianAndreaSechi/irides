@@ -1,8 +1,12 @@
 from unittest.mock import patch
 
-from core.db_connector.models.prism_job import PrismJobScope
-from core.db_connector.models.scan_job import ScanStatus
-from core.db_connector.prism_job_store import PRISM_CONSUMER_GROUP, PrismJobStore
+import pytest
+
+pytest.importorskip("redis")
+
+from irides_core.jobs.models.prism_job import PrismJobScope
+from irides_core.jobs.models.scan_job import ScanStatus
+from irides_core.jobs.prism_job_store import PRISM_CONSUMER_GROUP, PrismJobStore
 
 
 class _FakePipeline:
@@ -146,7 +150,7 @@ class _FakeRedis:
 
 
 def _make_store():
-    with patch("core.db_connector.prism_job_store.redis.Redis", _FakeRedis):
+    with patch("irides_core.jobs.prism_job_store.redis.Redis", _FakeRedis):
         return PrismJobStore(prefix="irides")
 
 

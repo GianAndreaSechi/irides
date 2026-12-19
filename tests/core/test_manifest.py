@@ -1,12 +1,12 @@
 from pathlib import Path
 import pytest
 
-from core.db_connector.manifest import (
+from irides_core.contracts.manifest import (
     build_reverse_links,
     load_project_manifest,
     validate_project_manifest,
 )
-from core.db_connector.storage import FileMetadataStore
+from irides_core.config.storage import FileMetadataStore
 
 
 SCHEMA_DESC = {

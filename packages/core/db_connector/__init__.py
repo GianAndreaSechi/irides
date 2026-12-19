@@ -28,6 +28,10 @@ from irides_core import (
     DescribeOutcome,
     DiscoveryPlugin,
     DocEvidence,
+    DoubtEntry,
+    DoubtKind,
+    Provenance,
+    EnrichmentAgentOptionsMixin,
     EnrichmentJob,
     EnrichmentJobScope,
     EnrichmentJobStore,
@@ -53,6 +57,7 @@ from irides_core import (
     Partition,
     PrimaryKey,
     PrismJob,
+    PrismAiOptionsMixin,
     PrismJobScope,
     PrismJobStore,
     ProjectManifest,
@@ -178,3 +183,14 @@ if not any(isinstance(finder, _LegacyConnectorAliasFinder) for finder in sys.met
     sys.meta_path.insert(0, _LegacyConnectorAliasFinder())
 
 __all__ = list(irides_core.__all__)
+
+# irides_core also exports sub-package names (`ai`, `config`, ...): alias them so that
+# `import core.db_connector.ai` / `from core.db_connector.contracts import X` work.
+for _pkg in ("ai", "config", "contracts", "db", "jobs"):
+    _pkg_mod = importlib.import_module(f"irides_core.{_pkg}")
+    sys.modules[f"{__name__}.{_pkg}"] = _pkg_mod
+    globals()[_pkg] = _pkg_mod
+
+for _name in __all__:
+    if _name not in globals():
+        globals()[_name] = getattr(irides_core, _name)

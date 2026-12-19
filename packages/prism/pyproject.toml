@@ -1,14 +1,14 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "irides-prism"
-version = "0.2.0"
+version = "0.4.0"
 description = "Static and AI-assisted repository scanner generating standardized database.md and technology.md overviews for Irides."
 readme = "README.md"
 requires-python = ">=3.11"
-license = {text = "Apache-2.0"}
+license = "Apache-2.0"
 authors = [
     {name = "Gian Andrea Sechi", email = "me@gianandreasechi.com"}
 ]
@@ -16,7 +16,6 @@ keywords = ["database", "technology", "discovery", "markdown", "irides", "docume
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
@@ -25,7 +24,7 @@ classifiers = [
     "Topic :: Software Development :: Documentation",
 ]
 dependencies = [
-    "irides-core>=0.2.0",
+    "irides-core>=0.4.0",
     "PyYAML>=6.0",
 ]
 
@@ -39,9 +38,12 @@ ai = [
 git = [
     "httpx>=0.27",
 ]
+agent = [
+    "irides-core[agent]",
+]
 all = [
     "sqlglot>=25.0",
-    "irides-core[ai]",
+    "irides-core[agent]",
     "httpx>=0.27",
 ]
 dev = [
@@ -49,20 +51,20 @@ dev = [
 ]
 
 [project.scripts]
-irides-prism = "irides_prism.cli_standalone:main"
+irides-prism = "irides_prism.cli.standalone:main"
 
 [project.entry-points."irides.cli_plugins"]
-prism = "irides_prism.cli_plugin:register_cli"
+prism = "irides_prism.cli.plugin:register_cli"
 
 [project.entry-points."irides.plugins"]
-prism = "irides_prism.plugin:get_plugin"
+prism = "irides_prism.core_plugin:get_plugin"
 
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["irides_prism*"]
 
 [tool.setuptools.package-data]
-irides_prism = ["detectors/*.yaml"]
+irides_prism = ["scan/detectors/*.yaml"]
 
 [project.urls]
 "Source Code" = "https://github.com/GianAndreaSechi/irides/tree/main/packages/prism"

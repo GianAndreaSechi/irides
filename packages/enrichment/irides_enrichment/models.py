@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
-from typing import List, Literal, Optional
+from typing import Any, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_serializer
+
+from irides_core import EnrichmentAgentOptionsMixin
 
 
-class EnrichmentOptions(BaseModel):
-    """Execution options for `irides-enrichment` (standalone or platform)."""
+class EnrichmentOptions(EnrichmentAgentOptionsMixin):
+    """Execution options for `irides-enrichment` (standalone or platform).
+
+    The agentic-mode controls (``agentic``, ``agent_*``, ``ai_keep_unverified``) are inherited from
+    :class:`irides_core.EnrichmentAgentOptionsMixin`, the single definition shared with the job scope and API models.
+    """
 
     paths: List[str] = Field(default_factory=list)
     metadata_dir: Optional[str] = None
@@ -40,6 +46,19 @@ class EnrichmentTargetOutcome(BaseModel):
     reason: Optional[str] = None
 
 
+_AGENT_REPORT_FIELDS = (
+    "agent_status",
+    "agent_steps",
+    "agent_tokens",
+    "agent_tool_calls",
+    "agent_error",
+    "agent_verified",
+    "agent_unverified",
+    "agent_dropped",
+    "agent_notes",
+)
+
+
 class EnrichmentReport(BaseModel):
     """Structured summary returned by `run_enrichment`."""
 
@@ -53,3 +72,34 @@ class EnrichmentReport(BaseModel):
     ai_warnings: List[str] = Field(default_factory=list)
     errors: List[str] = Field(default_factory=list)
     targets: List[EnrichmentTargetOutcome] = Field(default_factory=list)
+    agent_status: Literal[
+        "disabled",
+        "completed",
+        "budget_exhausted",
+        "timeout",
+        "failed",
+        "skipped_no_api_key",
+        "skipped_untrusted_config",
+    ] = "disabled"
+    agent_steps: int = 0
+    agent_tokens: int = 0
+    agent_tool_calls: int = 0
+    """Number of tool calls the agent made."""
+    agent_error: Optional[str] = None
+    agent_verified: int = 0
+    """Agent proposals (implicit FKs + database.md links) that passed deterministic verification and were applied."""
+    agent_unverified: int = 0
+    """Agent proposals kept although unverified (``--ai-keep-unverified``), flagged ``ai-unverified``."""
+    agent_dropped: int = 0
+    """Agent proposals dropped by verification."""
+    agent_notes: List[str] = Field(default_factory=list)
+    """Why proposals were dropped / ignored (redacted, capped)."""
+
+    @model_serializer(mode="wrap")
+    def _omit_disabled_agent_fields(self, handler: Any) -> Any:
+        """Keep reports of runs without ``--agentic`` byte-identical to the pre-agent schema."""
+        data = handler(self)
+        if isinstance(data, dict) and data.get("agent_status") == "disabled":
+            for key in _AGENT_REPORT_FIELDS:
+                data.pop(key, None)
+        return data

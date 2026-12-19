@@ -1,25 +1,67 @@
 from unittest.mock import Mock
 
-from core.db_connector.connectors.athena import AthenaConnector
+import pytest
+
+pytest.importorskip("botocore")
+from botocore.exceptions import ClientError  # noqa: E402
+
+from irides_core.db.connectors.athena import AthenaConnector  # noqa: E402
 
 
-def test_describe_table_uses_default_glue_catalog():
-    connector = AthenaConnector.__new__(AthenaConnector)
-    connector.region = "us-east-1"
-    connector.cache_manager = Mock()
-    connector.cache_manager.get_cached_data.return_value = None
-    connector._glue = Mock()
-    connector._glue.get_table.return_value = {
-        "Table": {"StorageDescriptor": {"Columns": []}}
+def _connector():
+    c = AthenaConnector.__new__(AthenaConnector)
+    c.region = "us-east-1"
+    c.catalog = "AwsDataCatalog"
+    c._auth_fingerprint = ""
+    c.cache_manager = Mock()
+    c.cache_manager.get_cached_data.return_value = None
+    c._athena = Mock()
+    return c
+
+
+def test_describe_table_default_catalog():
+    c = _connector()
+    c._athena.get_table_metadata.return_value = {"TableMetadata": {"Columns": []}}
+
+    c.describe_table("AwsDataCatalog", "app_db", "tbl")
+
+    c._athena.get_table_metadata.assert_called_once_with(
+        CatalogName="AwsDataCatalog", DatabaseName="app_db", TableName="tbl"
+    )
+
+
+def test_describe_table_external_catalog_maps_columns_and_partitions():
+    c = _connector()
+    c._athena.get_table_metadata.return_value = {
+        "TableMetadata": {
+            "Columns": [
+                {"Name": "id", "Type": "bigint", "Comment": "pk"},
+                {"Name": "name", "Type": "string"},
+            ],
+            "PartitionKeys": [{"Name": "dt", "Type": "string", "Comment": "day"}],
+        }
     }
 
-    connector.describe_table(
-        instance_name="AwsDataCatalog",
-        schema_name="databi_be_dynamodb",
-        table_name="be_abstrack",
+    desc = c.describe_table("ExtCatalog", "sch", "tbl")
+
+    c._athena.get_table_metadata.assert_called_once_with(
+        CatalogName="ExtCatalog", DatabaseName="sch", TableName="tbl"
+    )
+    assert [(x.name, x.data_type, x.comment) for x in desc.columns] == [
+        ("id", "bigint", "pk"),
+        ("name", "string", None),
+    ]
+    assert [(p.column_name, p.data_type, p.comment) for p in desc.partitions] == [
+        ("dt", "string", "day")
+    ]
+
+
+def test_describe_table_client_error_raises_runtime_error():
+    c = _connector()
+    c._athena.get_table_metadata.side_effect = ClientError(
+        {"Error": {"Code": "MetadataException", "Message": "Table not found"}},
+        "GetTableMetadata",
     )
 
-    connector._glue.get_table.assert_called_once_with(
-        DatabaseName="databi_be_dynamodb",
-        Name="be_abstrack",
-    )
+    with pytest.raises(RuntimeError, match=r"catalog\.schema\.table"):
+        c.describe_table("catalog", "schema", "table")

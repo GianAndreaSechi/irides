@@ -1,14 +1,14 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "irides-enrichment"
-version = "0.2.0"
+version = "0.4.0"
 description = "Metadata and Markdown/OKF enrichment package for Irides: base preformatters, PK/FK wikilinks, database.md catalog linking, and optional AI inference."
 readme = "README.md"
 requires-python = ">=3.11"
-license = {text = "Apache-2.0"}
+license = "Apache-2.0"
 authors = [
     {name = "Gian Andrea Sechi", email = "me@gianandreasechi.com"}
 ]
@@ -16,7 +16,6 @@ keywords = ["database", "enrichment", "wikilinks", "okf", "markdown", "irides", 
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
@@ -26,7 +25,7 @@ classifiers = [
     "Topic :: Software Development :: Documentation",
 ]
 dependencies = [
-    "irides-core>=0.2.0",
+    "irides-core>=0.4.0",
     "PyYAML>=6.0",
 ]
 
@@ -34,8 +33,11 @@ dependencies = [
 ai = [
     "irides-core[ai]",
 ]
+agent = [
+    "irides-core[agent]",
+]
 all = [
-    "irides-core[ai]",
+    "irides-core[agent]",
 ]
 dev = [
     "pytest>=7.0.0",

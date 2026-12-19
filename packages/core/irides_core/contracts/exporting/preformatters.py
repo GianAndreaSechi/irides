@@ -1,17 +1,8 @@
 from typing import Any, Dict
 
-_SYSTEM_KEYS = frozenset(
-    {
-        "metadata_key",
-        "config_name",
-        "instance_name",
-        "schema_name",
-        "table_name",
-        "updated_at",
-        "schema_description",
-        "ai_documentation",
-    }
-)
+from irides_core.contracts.metadata_keys import SYSTEM_KEYS
+
+_SYSTEM_KEYS = SYSTEM_KEYS
 
 
 def essential_record(record: Dict[str, Any]) -> Dict[str, Any]:

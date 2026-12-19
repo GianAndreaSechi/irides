@@ -16,8 +16,8 @@ from api.irides_api.services.redis_health import (
     is_redis_unavailable_error,
 )
 from api.irides_api.services.response_service import api_response
-from core.db_connector.enrichment_job_store import EnrichmentJobStore
-from core.db_connector.models.enrichment_job import EnrichmentJobScope
+from irides_core.jobs.enrichment_job_store import EnrichmentJobStore
+from irides_core.jobs.models.enrichment_job import EnrichmentJobScope
 
 router = APIRouter(prefix="/enrichment", tags=["enrichment"])
 

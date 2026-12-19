@@ -7,8 +7,30 @@ import json
 import sys
 from typing import List, Optional
 
+from irides_core import EnrichmentAgentOptionsMixin
+
 from .models import EnrichmentOptions
 from .runner import run_enrichment
+
+
+def _positive_int_arg(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"must be a positive integer (got {value!r})") from None
+    if parsed <= 0:
+        raise argparse.ArgumentTypeError(f"must be a positive integer (got {value!r})")
+    return parsed
+
+
+def _positive_float_arg(value: str) -> float:
+    try:
+        parsed = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"must be a positive number (got {value!r})") from None
+    if not parsed > 0 or parsed == float("inf"):
+        raise argparse.ArgumentTypeError(f"must be a positive number (got {value!r})")
+    return parsed
 
 
 def add_enrichment_arguments(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
@@ -65,6 +87,43 @@ def add_enrichment_arguments(parser: argparse.ArgumentParser) -> argparse.Argume
         help="Override LITELLM_MODEL for enrichment AI pass.",
     )
     parser.add_argument(
+        "--agentic",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Opt-in agentic mode: a bounded, read-only tool-calling agent (list_tables/get_table/search_columns/"
+        "read_database_md, confined to the loaded catalog metadata and database.md files) proposes implicit FKs and "
+        "missed database.md links; every proposal is verified deterministically. Independent from --use-ai (with both, "
+        "the single-call AI runs first). Needs a model with solid tool calling (env ENRICH_AGENTIC, default off; any "
+        "failure keeps the deterministic result)",
+    )
+    parser.add_argument(
+        "--max-steps",
+        dest="agent_max_steps",
+        type=_positive_int_arg,
+        help="Maximum agent steps / tool-calling rounds (env ENRICH_AGENT_MAX_STEPS, default 15)",
+    )
+    parser.add_argument(
+        "--agent-timeout",
+        type=_positive_float_arg,
+        help="Agent wall-clock timeout in seconds (env ENRICH_AGENT_TIMEOUT, default 300)",
+    )
+    parser.add_argument(
+        "--agent-max-tokens",
+        type=_positive_int_arg,
+        help="Agent total token budget, prompt+completion (env ENRICH_AGENT_MAX_TOKENS, default 200000)",
+    )
+    parser.add_argument(
+        "--agent-model",
+        help="Model for the agent (env LITELLM_AGENT_MODEL, falling back to LITELLM_MODEL)",
+    )
+    parser.add_argument(
+        "--ai-keep-unverified",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Keep agent proposals whose evidence cannot be verified (low confidence, flagged ai-unverified) instead of "
+        "dropping them (env ENRICH_AI_KEEP_UNVERIFIED; --no-ai-keep-unverified forces dropping)",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Compute enrichment and wikilinks without modifying files.",
@@ -88,8 +147,13 @@ def add_enrichment_arguments(parser: argparse.ArgumentParser) -> argparse.Argume
 
 
 def options_from_args(args: argparse.Namespace) -> EnrichmentOptions:
-    """Convert parsed argparse namespace into `EnrichmentOptions`."""
+    """Convert parsed argparse namespace into `EnrichmentOptions`.
+
+    The agentic-mode controls are the fields of :class:`EnrichmentAgentOptionsMixin`, each read from the namespace under
+    its own name (``None`` when the flag is absent)."""
+    agent_opts = {name: getattr(args, name, None) for name in EnrichmentAgentOptionsMixin.model_fields}
     return EnrichmentOptions(
+        **agent_opts,
         paths=list(getattr(args, "paths", None) or []),
         metadata_dir=getattr(args, "metadata_dir", None),
         export_dir=getattr(args, "export_dir", None),

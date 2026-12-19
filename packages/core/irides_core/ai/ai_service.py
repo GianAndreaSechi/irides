@@ -3,9 +3,16 @@ from datetime import datetime, timezone
 import json
 import os
 import re
+import sys
 import time
+from contextlib import redirect_stdout
 from typing import Any, Dict, Optional, Set, Tuple
 from loguru import logger
+
+from irides_core.security.redaction import redact_secrets
+
+#: Responses larger than this many characters are rejected before JSON parsing.
+MAX_RESPONSE_CHARS = 256 * 1024
 
 
 _PROVIDER_KEY_ENV_VARS = (
@@ -77,7 +84,7 @@ def _is_response_format_error(exc: Exception) -> bool:
     return False
 
 
-def _parse_json_object(
+def parse_json_object(
     content: Optional[str], model_name: str
 ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     """Extract a JSON object from model output using direct, fenced, and raw_decode passes."""
@@ -137,7 +144,55 @@ def _parse_json_object(
             None,
             f"Expected JSON object from model '{model_name}', got {non_dict_type}",
         )
-    return None, f"Non-JSON response from model '{model_name}': {content!r:.200}"
+    return None, f"Non-JSON response from model '{model_name}': {redact_secrets(content[:200])!r}"
+
+
+def _response_too_large(content: Any) -> Optional[str]:
+    if isinstance(content, str) and len(content) > MAX_RESPONSE_CHARS:
+        return f"Response too large ({len(content)} chars > {MAX_RESPONSE_CHARS}); rejected"
+    return None
+
+
+def check_api_base_allowlist(api_base: Optional[str]) -> Optional[str]:
+    """Return an error when ``IRIDES_LLM_API_BASE_ALLOWLIST`` is set and ``api_base`` is not on it."""
+    raw = os.getenv("IRIDES_LLM_API_BASE_ALLOWLIST", "")
+    allowed = {h.strip().lower() for h in raw.split(",") if h.strip()}
+    if not allowed:
+        return None
+    if not api_base:
+        return "IRIDES_LLM_API_BASE_ALLOWLIST is set but LITELLM_API_BASE is not configured (refusing provider default endpoints)"
+    from urllib.parse import urlparse
+
+    parsed = urlparse(api_base if "://" in api_base else f"//{api_base}")
+    host = (parsed.hostname or "").lower()
+    if host in allowed or (parsed.netloc or "").lower() in allowed:
+        return None
+    return f"LITELLM_API_BASE host {host!r} is not in IRIDES_LLM_API_BASE_ALLOWLIST"
+
+
+def llm_connection_kwargs() -> Dict[str, Any]:
+    """``api_key`` / ``api_base`` kwargs from ``LITELLM_API_KEY`` / ``LITELLM_API_BASE`` (shared by every LLM caller)."""
+    kwargs: Dict[str, Any] = {}
+    if os.getenv("LITELLM_API_KEY"):
+        kwargs["api_key"] = os.getenv("LITELLM_API_KEY")
+    if os.getenv("LITELLM_API_BASE"):
+        kwargs["api_base"] = os.getenv("LITELLM_API_BASE")
+    return kwargs
+
+
+def call_litellm_completion(litellm_mod: Any, **call_kwargs: Any) -> Any:
+    """``litellm.completion`` with stdout redirected to stderr.
+
+    LiteLLM may print "Give Feedback / Get Help" banners to stdout on failures; keep stdout clean for
+    machine-readable CLI output.
+    """
+    with redirect_stdout(sys.stderr):
+        return litellm_mod.completion(**call_kwargs)
+
+
+# private aliases kept for existing importers
+_parse_json_object = parse_json_object
+_api_base_violation = check_api_base_allowlist
 
 
 @dataclass(frozen=True)
@@ -156,10 +211,14 @@ class LLMJsonClient:
         self,
         model_name: Optional[str] = None,
         json_mode: Optional[str] = None,
+        temperature: Optional[float] = None,
+        max_tokens: Optional[int] = None,
     ):
         from irides_core.config.configurations import ensure_dotenv_loaded
 
         ensure_dotenv_loaded()
+        self.temperature = temperature
+        self.max_tokens = max_tokens
         self.model_name = model_name or os.getenv("LITELLM_MODEL") or "gpt-4o-mini"
         self.timeout = int(os.getenv("LITELLM_TIMEOUT_SECONDS", "120"))
         self.max_retries = int(os.getenv("LITELLM_MAX_RETRIES", "2"))
@@ -197,7 +256,8 @@ class LLMJsonClient:
             if use_json_format:
                 call_kwargs["response_format"] = {"type": "json_object"}
             try:
-                response = litellm_mod.completion(
+                response = call_litellm_completion(
+                    litellm_mod,
                     model=self.model_name,
                     messages=messages,
                     timeout=self.timeout,
@@ -212,7 +272,7 @@ class LLMJsonClient:
                 ):
                     logger.warning(
                         f"LLMJsonClient: response_format={{'type': 'json_object'}} unsupported/rejected "
-                        f"for model '{self.model_name}' ({context_label}): {attempt_exc}. "
+                        f"for model '{self.model_name}' ({context_label}): {redact_secrets(str(attempt_exc))}. "
                         "Retrying without response_format."
                     )
                     self._json_mode_disabled_models.add(self.model_name)
@@ -226,7 +286,7 @@ class LLMJsonClient:
                     )
                 last_attempt_error = attempt_exc
                 logger.warning(
-                    f"LLMJsonClient: attempt {attempt + 1}/{attempts} failed for '{context_label}': {attempt_exc}"
+                    f"LLMJsonClient: attempt {attempt + 1}/{attempts} failed for '{context_label}': {redact_secrets(str(attempt_exc))}"
                 )
                 if attempt < attempts - 1:
                     time.sleep(2)
@@ -242,12 +302,21 @@ class LLMJsonClient:
         user_prompt: str,
         *,
         context_label: str = "request",
+        temperature: Optional[float] = None,
+        max_tokens: Optional[int] = None,
     ) -> Optional[Dict[str, Any]]:
-        """Execute a LiteLLM completion expecting a JSON object response."""
+        """Execute a LiteLLM completion expecting a JSON object response.
+
+        ``temperature`` / ``max_tokens`` (per call, falling back to the client's) are only forwarded to LiteLLM when not
+        ``None``. Responses above ``MAX_RESPONSE_CHARS`` are rejected, and ``IRIDES_LLM_API_BASE_ALLOWLIST``
+        (comma-separated hosts), when set, restricts ``LITELLM_API_BASE``.
+        """
         self.last_error = None
 
         try:
             import litellm
+
+            litellm.suppress_debug_info = True
         except ImportError:
             self.last_error = "litellm package is not installed"
             logger.warning(f"LLMJsonClient: {self.last_error}. Skipping AI generation.")
@@ -258,11 +327,21 @@ class LLMJsonClient:
                 f"LLMJsonClient: Generating AI output for '{context_label}' using model '{self.model_name}'"
             )
 
-            kwargs: Dict[str, Any] = {}
-            if os.getenv("LITELLM_API_KEY"):
-                kwargs["api_key"] = os.getenv("LITELLM_API_KEY")
-            if os.getenv("LITELLM_API_BASE"):
-                kwargs["api_base"] = os.getenv("LITELLM_API_BASE")
+            kwargs: Dict[str, Any] = llm_connection_kwargs()
+
+            effective_temperature = temperature if temperature is not None else self.temperature
+            if effective_temperature is not None:
+                kwargs["temperature"] = effective_temperature
+
+            effective_max_tokens = max_tokens if max_tokens is not None else self.max_tokens
+            if effective_max_tokens is not None:
+                kwargs["max_tokens"] = effective_max_tokens
+
+            blocked = check_api_base_allowlist(kwargs.get("api_base"))
+            if blocked:
+                self.last_error = blocked
+                logger.warning(f"LLMJsonClient: {blocked} ({context_label})")
+                return None
 
             messages = [
                 {"role": "system", "content": system_prompt},
@@ -287,7 +366,12 @@ class LLMJsonClient:
             )
 
             content = response.choices[0].message.content
-            parsed_doc, parse_error = _parse_json_object(content, self.model_name)
+            too_large = _response_too_large(content)
+            if too_large:
+                self.last_error = too_large
+                logger.warning(f"LLMJsonClient: {too_large} for '{context_label}'")
+                return None
+            parsed_doc, parse_error = parse_json_object(content, self.model_name)
             if parsed_doc is not None:
                 return parsed_doc
 
@@ -306,19 +390,23 @@ class LLMJsonClient:
                     allow_auto_downgrade=False,
                 )
                 fallback_content = fallback_response.choices[0].message.content
-                parsed_doc, parse_error = _parse_json_object(
+                too_large = _response_too_large(fallback_content)
+                if too_large:
+                    self.last_error = too_large
+                    return None
+                parsed_doc, parse_error = parse_json_object(
                     fallback_content, self.model_name
                 )
                 if parsed_doc is not None:
                     return parsed_doc
 
-            self.last_error = parse_error
+            self.last_error = redact_secrets(parse_error or "")
             logger.warning(f"LLMJsonClient: {self.last_error} for '{context_label}'")
             return None
         except Exception as e:
-            self.last_error = str(e)
+            self.last_error = redact_secrets(str(e))
             logger.warning(
-                f"LLMJsonClient: Failed or skipped AI generation for '{context_label}': {e}"
+                f"LLMJsonClient: Failed or skipped AI generation for '{context_label}': {self.last_error}"
             )
             return None
 

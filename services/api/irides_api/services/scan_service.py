@@ -1,9 +1,9 @@
 from typing import Optional, List, Dict, Any
 
-from core.db_connector.models.scan_job import ScanJob, ScanScope
-from core.db_connector.job_store import JobStore
-from core.db_connector.exporting import ExportOptions
-from core.db_connector.config_service import ConfigService
+from irides_core.jobs.models.scan_job import ScanJob, ScanScope
+from irides_core.jobs.job_store import JobStore
+from irides_core.contracts.exporting import ExportOptions
+from irides_core.config.config_service import ConfigService
 
 
 class ScanService:

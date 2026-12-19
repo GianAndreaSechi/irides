@@ -25,7 +25,7 @@ jobs:
       - name: Install packages and test dependencies
         run: |
           python -m pip install --upgrade pip build
-          pip install -e "./packages/core[dev,redis]" -e ./packages/cli -e ./packages/prism -e ./packages/enrichment
+          pip install -e "./packages/core[dev,redis]" -e ./packages/cli -e "./packages/prism[all]" -e ./packages/enrichment
           pip install fastapi uvicorn httpx pytest fakeredis toons
 
       - name: Run offline test suite

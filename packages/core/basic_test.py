@@ -1,7 +1,7 @@
 import sys
 
-from core.db_connector.cache_manager import CacheManager
-from core.db_connector.models import TableDescription
+from irides_core.config.cache_manager import CacheManager
+from irides_core.db.models import TableDescription
 from loguru import logger
 
 __test__ = False
@@ -16,7 +16,7 @@ MYSQL_CONFIG = {
 }
 
 def run_basic_mysql_test():
-    from core.db_connector.connectors.mysql import MySQLConnector
+    from irides_core.db.connectors.mysql import MySQLConnector
 
     logger.info("--- Running Basic MySQL Test ---")
     connector = None

@@ -1,7 +1,7 @@
 from typing import Optional
 from pydantic import BaseModel, Field, model_validator
 
-from core.db_connector.exporting import ExportOptions
+from irides_core.contracts.exporting import ExportOptions
 
 
 class ScanRequest(BaseModel):

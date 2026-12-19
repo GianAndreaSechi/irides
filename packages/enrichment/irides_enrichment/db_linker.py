@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-import json
 import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
@@ -13,6 +12,13 @@ from irides_core.ai.ai_service import LLMJsonClient
 from irides_core.contracts.enrichment_models import InferredRelationship, WikiLink
 from irides_core.contracts.exporting.artifact_store import desanitize_segment
 
+from .db_linker_ai import (
+    DEFAULT_LINKER_BATCH_CHARS,
+    DEFAULT_LINKER_BATCH_TABLES,
+    DEFAULT_LINKER_MAX_BATCHES,
+    infer_cross_instance_links_ai,
+    infer_instance_links_ai as _ai_infer_instance_links,
+)
 from .preformatter import split_frontmatter
 from .wikilinks import (
     dedupe_wikilinks,
@@ -328,107 +334,100 @@ def _infer_heuristic_implicit_fks(
     return matches
 
 
-def _ai_infer_instance_links(
-    instance_nodes: Sequence[TableNode],
-    known_explicit_or_heuristic: Set[Tuple[str, str, str, str, str]],
+def _ai_infer_cross_instance_links(
+    nodes: Sequence[TableNode],
+    known_edges: Set[Tuple[str, str, str, str, str, str]],
     llm_client: LLMJsonClient,
-) -> Tuple[List[Tuple[TableNode, str, TableNode, str, str, str]], Dict[str, str]]:
-    """Ask LLMJsonClient for non-obvious implicit FKs and optional short TL;DRs within one instance."""
-    tables_payload = []
-    node_by_schema_table: Dict[Tuple[str, str], TableNode] = {}
-    cols_by_node: Dict[Tuple[str, str], Dict[str, str]] = {}
-
-    for node in instance_nodes:
-        key = (node.schema_name.lower(), node.table_name.lower())
-        node_by_schema_table[key] = node
-        cols_by_node[key] = {
-            str(c.get("name") or "").lower(): str(c.get("name") or "")
-            for c in node.columns
-            if c.get("name")
-        }
-        tables_payload.append(
-            {
-                "schema": node.schema_name,
-                "table": node.table_name,
-                "primary_key": node.primary_key_cols,
-                "columns": [
-                    {"name": c.get("name"), "type": c.get("data_type")}
-                    for c in node.columns[:40]
-                ],
-                "explicit_fks": [
-                    {
-                        "column": fk.get("column_name"),
-                        "to": f"{fk.get('referenced_schema') or node.schema_name}.{fk.get('referenced_table')}.{fk.get('referenced_column')}",
-                    }
-                    for fk in node.foreign_keys
-                ],
-            }
-        )
-
-    system_prompt = (
-        "You analyze tables belonging to a SINGLE database instance. "
-        "Identify implicit foreign-key relationships (columns referencing another table's key without an explicit FK constraint) "
-        "and provide a concise 1-sentence TL;DR per table when helpful. "
-        "Only cite schemas, tables, and column names present in the input JSON. "
-        "Return strict JSON matching: "
-        '{"implicit_fks": [{"source_schema": str, "source_table": str, "source_column": str, '
-        '"target_schema": str, "target_table": str, "target_column": str, '
-        '"confidence": "high"|"medium"|"low", "reason": str}], '
-        '"table_tldrs": {"schema.table": str}}.'
-    )
-    user_payload = {
-        "instance": instance_nodes[0].instance_name,
-        "tables": tables_payload,
-    }
-    raw = (
-        llm_client.complete_json(
-            system_prompt,
-            json.dumps(user_payload, ensure_ascii=False),
-            context_label=f"db_linker:{instance_nodes[0].instance_name}",
-        )
-        or {}
+    warnings: Optional[List[str]] = None,
+) -> List[Tuple[TableNode, str, TableNode, str, str, str]]:
+    return infer_cross_instance_links_ai(
+        nodes,
+        known_edges,
+        llm_client,
+        singular_variants_fn=_singular_variants,
+        warnings=warnings,
     )
 
-    validated: List[Tuple[TableNode, str, TableNode, str, str, str]] = []
-    for item in raw.get("implicit_fks") or []:
-        if not isinstance(item, dict):
-            continue
-        s_sch = str(item.get("source_schema") or "").lower()
-        s_tbl = str(item.get("source_table") or "").lower()
-        s_col_in = str(item.get("source_column") or "").lower()
-        t_sch = str(item.get("target_schema") or "").lower()
-        t_tbl = str(item.get("target_table") or "").lower()
-        t_col_in = str(item.get("target_column") or "").lower()
 
-        src_node = node_by_schema_table.get((s_sch, s_tbl))
-        tgt_node = node_by_schema_table.get((t_sch, t_tbl))
-        if src_node is None or tgt_node is None or src_node.full_key == tgt_node.full_key:
-            continue
+def existing_edge_keys(nodes: Iterable[TableNode]) -> Set[Tuple[str, str, str, str, str, str]]:
+    """``(src instance, src schema, src table, src column, tgt schema, tgt table)`` (lower-case) of every explicit and
+    implicit relationship already present on ``nodes`` (used to skip duplicates of later passes)."""
+    keys: Set[Tuple[str, str, str, str, str, str]] = set()
+    by_key = {n.metadata_key: n for n in nodes}
+    for node in by_key.values():
+        for rel in [*node.explicit_relationships, *node.implicit_relationships]:
+            tgt = by_key.get(rel.target_table_key)
+            if tgt is None:
+                continue
+            keys.add(
+                (
+                    node.instance_name.lower(),
+                    node.schema_name.lower(),
+                    node.table_name.lower(),
+                    rel.source_column.lower(),
+                    tgt.schema_name.lower(),
+                    tgt.table_name.lower(),
+                )
+            )
+    return keys
 
-        src_col = cols_by_node[(s_sch, s_tbl)].get(s_col_in)
-        tgt_col = cols_by_node[(t_sch, t_tbl)].get(t_col_in)
-        if not src_col or not tgt_col:
-            continue
 
-        dedupe_key = (s_sch, s_tbl, s_col_in, t_sch, t_tbl)
-        if dedupe_key in known_explicit_or_heuristic:
-            continue
-        known_explicit_or_heuristic.add(dedupe_key)
-
-        conf = str(item.get("confidence") or "medium").lower()
-        if conf not in {"high", "medium", "low"}:
-            conf = "medium"
-        reason = str(item.get("reason") or "AI-inferred implicit relationship").strip()
-        validated.append((src_node, src_col, tgt_node, tgt_col, conf, reason))
-
-    tldrs: Dict[str, str] = {}
-    raw_tldrs = raw.get("table_tldrs")
-    if isinstance(raw_tldrs, dict):
-        for k, v in raw_tldrs.items():
-            if isinstance(v, str) and v.strip():
-                tldrs[str(k).lower()] = v.strip()
-
-    return validated, tldrs
+def add_implicit_relationship(
+    src: TableNode,
+    tgt: TableNode,
+    src_col: str,
+    tgt_col: str,
+    *,
+    confidence: str,
+    reason: str,
+    origin: str = "ai",
+    provenance: Optional[str] = None,
+) -> None:
+    """Record an implicit FK ``src.src_col -> tgt.tgt_col`` (relationship, forward and reverse wikilinks)."""
+    out_wl = make_table_wikilink(
+        tgt.config_name,
+        tgt.instance_name,
+        tgt.schema_name,
+        tgt.table_name,
+        relation="implicit_fk",
+        source_column=src_col,
+        target_column=tgt_col,
+        confidence=confidence,  # type: ignore[arg-type]
+        origin=origin,  # type: ignore[arg-type]
+        reason=reason,
+    )
+    back_wl = make_table_wikilink(
+        src.config_name,
+        src.instance_name,
+        src.schema_name,
+        src.table_name,
+        relation="pk_referenced_by",
+        source_column=src_col,
+        target_column=tgt_col,
+        confidence=confidence,  # type: ignore[arg-type]
+        origin=origin,  # type: ignore[arg-type]
+        reason=reason,
+    )
+    if provenance:
+        out_wl = out_wl.model_copy(update={"provenance": provenance})
+        back_wl = back_wl.model_copy(update={"provenance": provenance})
+    src.wikilinks.append(out_wl)
+    src.implicit_relationships.append(
+        InferredRelationship(
+            source_table_key=src.metadata_key,
+            source_column=src_col,
+            target_table_key=tgt.metadata_key,
+            target_column=tgt_col,
+            target_wikilink=out_wl.to_wikilink(),
+            confidence=confidence,  # type: ignore[arg-type]
+            origin=origin,  # type: ignore[arg-type]
+            reason=reason,
+            provenance=provenance,  # type: ignore[arg-type]
+        )
+    )
+    tgt.wikilinks.append(back_wl)
+    src.wikilinks = dedupe_wikilinks(src.wikilinks)
+    tgt.wikilinks = dedupe_wikilinks(tgt.wikilinks)
 
 
 @dataclass
@@ -633,7 +632,7 @@ def link_database_tables(
         if llm_client is not None and len(inst_nodes) >= 2:
             try:
                 ai_edges, ai_tldrs = _ai_infer_instance_links(
-                    inst_nodes, known_edge_tuples, llm_client
+                    inst_nodes, known_edge_tuples, llm_client, ai_warnings
                 )
                 for src_node, src_col, tgt_node, tgt_col, conf, reason in ai_edges:
                     out_wl = make_table_wikilink(
@@ -687,6 +686,27 @@ def link_database_tables(
                 ai_warnings.append(
                     f"AI PK/FK enrichment failed for instance '{inst_nodes[0].instance_name}': {exc}"
                 )
+
+    # Pass D: opt-in AI cross-instance implicit FKs within the same configuration
+    if llm_client is not None and len({n.instance_group_key for n in nodes}) > 1:
+        try:
+            cross_edges = _ai_infer_cross_instance_links(
+                nodes, existing_edge_keys(nodes), llm_client, ai_warnings
+            )
+            for src_node, src_col, tgt_node, tgt_col, conf, reason in cross_edges:
+                add_implicit_relationship(
+                    src_node,
+                    tgt_node,
+                    src_col,
+                    tgt_col,
+                    confidence=conf,
+                    reason=reason,
+                    origin="ai",
+                    provenance="ai-unverified",
+                )
+                implicit_count += 1
+        except Exception as exc:
+            ai_warnings.append(f"AI cross-instance PK/FK enrichment failed: {exc}")
 
     for node in nodes:
         node.wikilinks = dedupe_wikilinks(node.wikilinks)

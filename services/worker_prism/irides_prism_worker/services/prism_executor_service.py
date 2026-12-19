@@ -7,8 +7,8 @@ from typing import List, Optional
 
 from loguru import logger
 
-from core.db_connector.models.prism_job import PrismJobScope
-from core.db_connector.prism_job_store import PrismJobStore
+from irides_core import PrismJobScope, PrismJobStore
+from irides_core.jobs.limits import apply_remote_limits
 from irides_prism import PrismOptions, run_prism
 
 
@@ -39,6 +39,8 @@ class PrismExecutorService:
     ) -> PrismExecutionResult:
         result = PrismExecutionResult()
         effective_output_dir = scope.output_dir or self.default_output_dir
+        # remote budgets are clamped to server ceilings; remote models need IRIDES_AGENT_MODEL_ALLOWLIST
+        scope_values, job_warnings = apply_remote_limits(scope.model_dump(exclude={"paths", "output_dir"}))
 
         for target_path in scope.paths:
             self.job_store.heartbeat(
@@ -47,31 +49,20 @@ class PrismExecutorService:
                 message_id=message_id,
             )
             try:
+                # every other scope field (AI/agent limits, git, export flags) maps 1:1 onto PrismOptions
                 opts = PrismOptions(
-                    paths=[target_path],
-                    mode=scope.mode,
-                    project_dirs=scope.project_dirs,
-                    output_dir=effective_output_dir,
-                    only=scope.only,
-                    use_ai=scope.use_ai,
-                    ai_model=scope.ai_model,
-                    force=scope.force,
-                    dry_run=scope.dry_run,
-                    open_pr=scope.open_pr,
-                    git_provider=scope.git_provider,
-                    base_branch=scope.base_branch,
-                    branch=scope.branch,
-                    pr_title=scope.pr_title,
-                    pr_draft=scope.pr_draft,
-                    save_metadata=scope.save_metadata,
-                    export_markdown=scope.export_markdown,
-                    export_okf=scope.export_okf,
+                    **{
+                        **scope_values,
+                        "paths": [target_path],
+                        "output_dir": effective_output_dir,
+                    }
                 )
                 report = run_prism(opts)
                 self.job_store.append_result(
                     job_id,
                     {
                         "source": target_path,
+                        **({"job_warnings": job_warnings} if job_warnings else {}),
                         **report.model_dump(mode="json"),
                     },
                 )

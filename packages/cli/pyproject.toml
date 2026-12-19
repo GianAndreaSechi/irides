@@ -1,14 +1,14 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "irides-cli"
-version = "0.2.0"
+version = "0.4.0"
 description = "A command-line interface for discovering, inspecting, and managing structured database context for AI systems."
 readme = "README.md"
 requires-python = ">=3.11"
-license = {text = "Apache-2.0"}
+license = "Apache-2.0"
 authors = [
     {name = "Gian Andrea Sechi", email = "me@gianandreasechi.com"}
 ]
@@ -17,7 +17,6 @@ classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
@@ -26,23 +25,28 @@ classifiers = [
     "Topic :: Database",
 ]
 dependencies = [
-    "irides-core>=0.2.0",
+    "irides-core>=0.4.0",
 ]
 
 [project.optional-dependencies]
 prism = [
-    "irides-prism>=0.2.0",
+    "irides-prism>=0.4.0",
+]
+agent = [
+    "irides-prism[agent]>=0.4.0",
+    "irides-enrichment[agent]>=0.4.0",
 ]
 enrichment = [
-    "irides-enrichment>=0.2.0",
+    "irides-enrichment>=0.4.0",
 ]
 redis = [
-    "irides-core[redis]>=0.2.0",
+    "irides-core[redis]>=0.4.0",
 ]
 all = [
-    "irides-core[redis]>=0.2.0",
-    "irides-prism>=0.2.0",
-    "irides-enrichment>=0.2.0",
+    "irides-core[redis]>=0.4.0",
+    "irides-prism[all]>=0.4.0",
+    "irides-prism[agent]>=0.4.0",
+    "irides-enrichment[agent]>=0.4.0",
 ]
 
 [project.scripts]

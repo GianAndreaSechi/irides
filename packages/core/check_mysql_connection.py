@@ -1,6 +1,6 @@
 import sys
-from core.db_connector.connectors.mysql import MySQLConnector
-from core.db_connector.cache_manager import CacheManager
+from irides_core.db.connectors.mysql import MySQLConnector
+from irides_core.config.cache_manager import CacheManager
 from loguru import logger
 
 MYSQL_TEST_CONFIG = {

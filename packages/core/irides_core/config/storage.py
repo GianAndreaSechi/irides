@@ -11,6 +11,7 @@ from loguru import logger
 
 from irides_core.config.configurations import ensure_dotenv_loaded
 from irides_core.contracts.exporting import ExportFormat, ExportOptions, FileArtifactStore
+from irides_core.contracts.metadata_keys import PROTECTED_KEYS, SYSTEM_KEYS
 from irides_core.contracts.exporting.artifact_store import desanitize_segment, sanitize_segment
 
 
@@ -50,6 +51,8 @@ class BaseMetadataStore(ABC):
         save_metadata: bool = True,
         save_markdown: Optional[bool] = None,
         rebuild_index: bool = True,
+        ai_generation_status: Optional[str] = None,
+        ai_generation_error: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Save or update table metadata.
 
@@ -312,10 +315,7 @@ class FileMetadataStore(BaseMetadataStore):
         return self._read_json_file(file_path)
 
     # Keys managed entirely by the system — never carried forward from existing data
-    _SYSTEM_KEYS = frozenset({
-        "metadata_key", "config_name", "instance_name", "schema_name",
-        "table_name", "updated_at", "schema_description", "ai_documentation",
-    })
+    _SYSTEM_KEYS = SYSTEM_KEYS
 
     def save_table_metadata(
         self,
@@ -330,6 +330,8 @@ class FileMetadataStore(BaseMetadataStore):
         save_metadata: bool = True,
         save_markdown: Optional[bool] = None,
         rebuild_index: bool = True,
+        ai_generation_status: Optional[str] = None,
+        ai_generation_error: Optional[str] = None,
     ) -> Dict[str, Any]:
         options = export_options or ExportOptions()
         if export_options is None and save_markdown is not None:
@@ -355,7 +357,12 @@ class FileMetadataStore(BaseMetadataStore):
         if only_if_changed and existing_data:
             schema_unchanged = existing_data.get("schema_description") == schema_description
             ai_unchanged = existing_data.get("ai_documentation") == final_ai_doc
-            if schema_unchanged and ai_unchanged:
+            # A changed AI status (e.g. failed -> generated) must be persisted.
+            status_unchanged = ai_generation_status is None or (
+                existing_data.get("ai_generation_status") == ai_generation_status
+                and existing_data.get("ai_generation_error") == ai_generation_error
+            )
+            if schema_unchanged and ai_unchanged and status_unchanged:
                 if save_metadata and not file_path.exists() and any(p.exists() for p in legacy_paths):
                     self._atomic_write_json(file_path, existing_data)
                     for legacy_path in legacy_paths:
@@ -378,6 +385,23 @@ class FileMetadataStore(BaseMetadataStore):
             "schema_description": schema_description,
             "ai_documentation": final_ai_doc,
         }
+        if ai_generation_status is not None:
+            metadata_record["ai_generation_status"] = ai_generation_status
+            metadata_record["ai_generation_error"] = ai_generation_error
+        else:
+            # Keep the previously persisted AI status (if any), except that a carried-forward
+            # ai_documentation becomes "stale" (whatever its previous status, including legacy
+            # records without one) once the schema it describes has changed.
+            for key in ("ai_generation_status", "ai_generation_error"):
+                if key in existing_data:
+                    metadata_record[key] = existing_data[key]
+            if (
+                final_ai_doc is not None
+                and existing_data.get("schema_description") is not None
+                and existing_data.get("schema_description") != schema_description
+            ):
+                metadata_record["ai_generation_status"] = "stale"
+                metadata_record["ai_generation_error"] = None
 
         if save_metadata:
             self._atomic_write_json(file_path, metadata_record)
@@ -582,9 +606,7 @@ class FileMetadataStore(BaseMetadataStore):
             return None
         return self._read_json_file(file_path)
 
-    _PROTECTED_FIELDS = frozenset({
-        "metadata_key", "config_name", "instance_name", "schema_name", "table_name", "updated_at"
-    })
+    _PROTECTED_FIELDS = PROTECTED_KEYS
 
     def update_table_metadata(
         self,
@@ -666,6 +688,7 @@ class FileMetadataStore(BaseMetadataStore):
             "summary",
             "instances",
             "tables",
+            "doubts",
             "technologies",
             "updated_at",
         }
@@ -683,8 +706,17 @@ class FileMetadataStore(BaseMetadataStore):
         "summary",
         "instances",
         "tables",
+        "doubts",
         "technologies",
     )
+
+    def prism_metadata_path(self, project_key: str, doc_type: str) -> Path:
+        """Absolute path of the canonical JSON metadata file of a Prism project document."""
+        return self._get_prism_file_path(project_key, doc_type)
+
+    def prism_export_paths(self, project_key: str, doc_type: str, formats: Any) -> List[Path]:
+        """Absolute paths of the exported files of a Prism document for each ``ExportFormat`` in ``formats``."""
+        return [self.artifact_store.prism_export_path(project_key, doc_type, fmt) for fmt in formats]
 
     def _get_prism_file_path(self, project_key: str, doc_type: str) -> Path:
         raw_segments = [seg for seg in str(project_key).split("/") if seg and seg != "."]
@@ -722,7 +754,8 @@ class FileMetadataStore(BaseMetadataStore):
 
         if only_if_changed and existing_data:
             unchanged = all(
-                existing_data.get(k) == document.get(k)
+                (existing_data.get(k) or ([] if k == "doubts" else None))
+                == (document.get(k) or ([] if k == "doubts" else None))
                 for k in self._PRISM_CONTENT_KEYS
                 if k in existing_data or k in document
             )

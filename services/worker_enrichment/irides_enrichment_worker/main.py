@@ -10,7 +10,7 @@ Run:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import os
 import signal
 import socket
@@ -18,9 +18,9 @@ from typing import Dict
 
 from loguru import logger
 
-from core.db_connector.configurations import ensure_dotenv_loaded
-from core.db_connector.enrichment_job_store import EnrichmentJobStore
-from core.db_connector.models.enrichment_job import EnrichmentJobScope
+from irides_core.config.configurations import ensure_dotenv_loaded
+from irides_core.jobs.enrichment_job_store import EnrichmentJobStore
+from irides_core.jobs.models.enrichment_job import EnrichmentJobScope
 from worker_enrichment.irides_enrichment_worker.services.enrichment_executor_service import (
     EnrichmentExecutorService,
 )
@@ -30,17 +30,21 @@ ensure_dotenv_loaded()
 
 @dataclass
 class EnrichmentWorkerSettings:
-    redis_host: str = os.getenv("REDIS_HOST", "localhost")
-    redis_port: int = int(os.getenv("REDIS_PORT", 6379))
-    redis_db: int = int(os.getenv("REDIS_DB", 0))
-    cache_prefix: str = os.getenv("CACHE_KEY_PREFIX", "irides")
-    redis_socket_connect_timeout: float = float(
-        os.getenv("REDIS_SOCKET_CONNECT_TIMEOUT_SECONDS", 2)
+    redis_host: str = field(default_factory=lambda: os.getenv("REDIS_HOST", "localhost"))
+    redis_port: int = field(default_factory=lambda: int(os.getenv("REDIS_PORT", 6379)))
+    redis_db: int = field(default_factory=lambda: int(os.getenv("REDIS_DB", 0)))
+    cache_prefix: str = field(default_factory=lambda: os.getenv("CACHE_KEY_PREFIX", "irides"))
+    redis_socket_connect_timeout: float = field(
+        default_factory=lambda: float(os.getenv("REDIS_SOCKET_CONNECT_TIMEOUT_SECONDS", 2))
     )
-    stream_block_ms: int = int(os.getenv("WORKER_STREAM_BLOCK_MS", 5000))
-    default_metadata_dir: str = os.getenv("STORAGE_METADATA_DIR", "storage/metadata")
-    default_export_dir: str = os.getenv("STORAGE_EXPORT_DIR", "storage/exports")
-    consumer_name: str = f"{socket.gethostname()}-{os.getpid()}"
+    stream_block_ms: int = field(default_factory=lambda: int(os.getenv("WORKER_STREAM_BLOCK_MS", 5000)))
+    default_metadata_dir: str = field(
+        default_factory=lambda: os.getenv("STORAGE_METADATA_DIR", "storage/metadata")
+    )
+    default_export_dir: str = field(
+        default_factory=lambda: os.getenv("STORAGE_EXPORT_DIR", "storage/exports")
+    )
+    consumer_name: str = field(default_factory=lambda: f"{socket.gethostname()}-{os.getpid()}")
 
 
 class EnrichmentWorker:

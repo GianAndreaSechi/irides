@@ -3,7 +3,7 @@
 import argparse
 from typing import Any, Callable, Dict, List, Optional
 
-from core.db_connector.configurations import SUPPORTED_CONNECTOR_TYPES
+from irides_core.config.configurations import SUPPORTED_CONNECTOR_TYPES
 from irides_cli.plugins import CLIPlugin, register_cli_plugins
 
 
@@ -24,7 +24,7 @@ def build_parser(
         prog="irides",
         description="Inspect databases and generate Git-ready documentation through Irides core.",
     )
-    parser.add_argument("--version", action="version", version="irides 0.2.0")
+    parser.add_argument("--version", action="version", version="irides 0.4.0")
     parser.add_argument(
         "-e", "--env-file", dest="env_file", help="Path to .env file to load variables from"
     )
@@ -78,6 +78,26 @@ def build_parser(
         "--no-save-metadata", dest="save_metadata", action="store_false", default=True
     )
     describe.add_argument("--only-if-changed", action="store_true")
+    describe.add_argument(
+        "--fail-on-ai-error",
+        dest="fail_on_ai_error",
+        action="store_true",
+        default=False,
+        help=(
+            "With --generate-ai-docs: save/export everything, then exit with code 3 if AI "
+            "generation failed for any table (also enabled by IRIDES_FAIL_ON_AI_ERROR=true|1|yes)"
+        ),
+    )
+    describe.add_argument(
+        "--continue-on-error",
+        dest="continue_on_error",
+        action="store_true",
+        default=False,
+        help=(
+            "Record per-table/per-catalog errors and continue; exit 0 if at least one table "
+            "was described, 1 if none (also IRIDES_DESCRIBE_CONTINUE_ON_ERROR=true|1|yes)"
+        ),
+    )
     describe.add_argument(
         "--no-export-markdown",
         dest="export_markdown",

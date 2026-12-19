@@ -34,7 +34,7 @@ def test_ai_refiner_skipped_when_no_api_key(tmp_path, monkeypatch):
 def test_ai_refiner_applies_refinements_with_mock_litellm(tmp_path, monkeypatch):
     monkeypatch.setenv("LITELLM_API_KEY", "sk-demo-key")
     (tmp_path / "requirements.txt").write_text("psycopg2-binary\nboto3\n", encoding="utf-8")
-    (tmp_path / "repository.py").write_text("def fetch(table): return f'SELECT * FROM {table}'\n", encoding="utf-8")
+    (tmp_path / "repository.py").write_text("def fetch(table): return f'SELECT * FROM {table}'  # public.ledger_entries\n", encoding="utf-8")
 
     ai_payload = {
         "database_summary": "Stores dynamic ledger entries in PostgreSQL.",
@@ -46,6 +46,8 @@ def test_ai_refiner_applies_refinements_with_mock_litellm(tmp_path, monkeypatch)
                 "db_type": "postgres",
                 "usage": ["read"],
                 "path": "repository.py",
+                "line": 1,
+                "quote": "# public.ledger_entries",
             }
         ],
     }
@@ -81,3 +83,27 @@ def test_ai_refiner_falls_back_cleanly_on_error(tmp_path, monkeypatch):
     assert report.targets[0].mode == "static"
     assert report.targets[0].ai_status == "failed"
     assert (tmp_path / "technology.md").exists()
+
+
+def test_ai_refiner_reports_counts_and_uses_temperature_zero(tmp_path, monkeypatch):
+    monkeypatch.setenv("LITELLM_API_KEY", "sk-demo-key")
+    monkeypatch.setenv("LITELLM_JSON_MODE", "off")
+    (tmp_path / "repository.py").write_text("import psycopg2\nq = 'SELECT a FROM real_tbl'  # extra_tbl\n", encoding="utf-8")
+    payload = {
+        "additional_tables": [
+            {"table": "extra_tbl", "path": "repository.py", "line": 2, "quote": "# extra_tbl"},
+            {"table": "forged", "path": "repository.py", "line": 2, "quote": "FROM forged"},
+        ],
+        "remove_tables": [{"table": "real_tbl", "reason": "not a real table"}],
+    }
+    msg = MagicMock()
+    msg.content = json.dumps(payload)
+    resp = MagicMock()
+    resp.choices = [MagicMock(message=msg)]
+    litellm = MagicMock(completion=MagicMock(return_value=resp))
+    with patch.dict("sys.modules", {"litellm": litellm}):
+        report = run_prism(PrismOptions(paths=[str(tmp_path)], use_ai=True, dry_run=True))
+    res = report.targets[0]
+    assert litellm.completion.call_args.kwargs["temperature"] == 0.0
+    assert (res.ai_verified, res.ai_unverified, res.ai_dropped) == (1, 0, 1)
+    assert [(r.name, r.reason) for r in res.ai_removed] == [("real_tbl", "not a real table")]

@@ -3,8 +3,8 @@ import os
 
 pytest.importorskip("mysql.connector")
 
-from core.db_connector.connectors.mysql import MySQLConnector
-from core.db_connector.models import TableDescription
+from irides_core.db.connectors.mysql import MySQLConnector
+from irides_core.db.models import TableDescription
 from loguru import logger
 
 

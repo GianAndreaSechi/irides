@@ -1,4 +1,4 @@
-from irides_prism.detectors import DatabaseDetector, ScanContext, TechnologyDetector
+from irides_prism.scan.detectors import DatabaseDetector, ScanContext, TechnologyDetector
 
 
 def test_technology_detector_finds_data_and_infra_stack(tmp_path):

@@ -1,7 +1,7 @@
 import json
 import pytest
 from unittest.mock import MagicMock, patch
-from core.db_connector.ai_service import AIDocumentationService
+from irides_core.ai.ai_service import AIDocumentationService
 from irides_core.ai.ai_service import LLMJsonClient
 from irides_core.config.configurations import SUPPORTED_ENV_KEYS
 
