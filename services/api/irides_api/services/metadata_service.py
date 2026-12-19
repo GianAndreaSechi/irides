@@ -1,6 +1,6 @@
 from typing import Any, Dict, List, Optional
 
-from core.db_connector.storage import BaseMetadataStore
+from irides_core.config.storage import BaseMetadataStore
 
 
 class MetadataService:

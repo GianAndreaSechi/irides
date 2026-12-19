@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from api.irides_api.services.catalog_service import CatalogExplorerService
 from api.irides_api.services.response_service import api_response
-from core.db_connector.storage import get_metadata_store
+from irides_core.config.storage import get_metadata_store
 
 router = APIRouter(prefix="/catalog", tags=["catalog"])
 

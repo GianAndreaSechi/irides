@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from core.db_connector.models.prism_job import PrismJob, PrismJobScope
-from core.db_connector.prism_job_store import PrismJobStore
+from irides_core import PrismJob, PrismJobScope, PrismJobStore
 
 
 class PrismScanService:

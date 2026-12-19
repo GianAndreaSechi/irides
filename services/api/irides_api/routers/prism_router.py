@@ -16,8 +16,7 @@ from api.irides_api.services.redis_health import (
     is_redis_unavailable_error,
 )
 from api.irides_api.services.response_service import api_response
-from core.db_connector.models.prism_job import PrismJobScope
-from core.db_connector.prism_job_store import PrismJobStore
+from irides_core import PrismJobScope, PrismJobStore
 
 router = APIRouter(prefix="/prism", tags=["prism"])
 

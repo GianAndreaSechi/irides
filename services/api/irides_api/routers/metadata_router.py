@@ -3,7 +3,7 @@ from typing import Any, Dict, Optional
 
 from api.irides_api.services.metadata_service import MetadataService
 from api.irides_api.services.response_service import api_response
-from core.db_connector.storage import AmbiguousMetadataError, get_metadata_store
+from irides_core.config.storage import AmbiguousMetadataError, get_metadata_store
 
 router = APIRouter(prefix="/metadata", tags=["metadata"])
 
@@ -99,12 +99,13 @@ async def update_table_metadata(
     config_name: Optional[str] = Query(None, description="Optional configuration target name"),
     payload: Dict[str, Any] = Body(
         ...,
-        description="Fields to merge into the metadata document. System identity fields (metadata_key, config_name, instance_name, schema_name, table_name, updated_at) are protected and cannot be overwritten.",
+        description="Fields to merge into the metadata document. System identity fields (metadata_key, config_name, instance_name, schema_name, table_name, updated_at) and the AI status fields (ai_generation_status, ai_generation_error) are protected and cannot be overwritten.",
     ),
 ):
     """Merge custom fields into an existing table metadata document.
 
-    Protected fields: metadata_key, config_name, instance_name, schema_name, table_name, updated_at.
+    Protected fields: metadata_key, config_name, instance_name, schema_name, table_name, updated_at,
+    ai_generation_status, ai_generation_error.
     """
     if not payload:
         raise HTTPException(status_code=422, detail="Payload must not be empty.")

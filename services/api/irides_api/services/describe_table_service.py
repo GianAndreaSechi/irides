@@ -1,12 +1,12 @@
 from typing import List, Optional
 
-from core.db_connector.ai_service import AIDocumentationService
-from core.db_connector.catalog import Catalog
-from core.db_connector.config_service import ConfigService
-from core.db_connector.exporting import ExportOptions
-from core.db_connector.manager import ConnectorManager
-from core.db_connector.models import TableDescription
-from core.db_connector.storage import get_metadata_store
+from irides_core.ai.ai_service import AIDocumentationService
+from irides_core.db.catalog import Catalog
+from irides_core.config.config_service import ConfigService
+from irides_core.contracts.exporting import ExportOptions
+from irides_core.db.manager import ConnectorManager
+from irides_core.db.models import TableDescription
+from irides_core.config.storage import get_metadata_store
 
 
 class DescribeTableService:

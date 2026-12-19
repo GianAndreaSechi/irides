@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from core.db_connector.enrichment_job_store import EnrichmentJobStore
-from core.db_connector.models.enrichment_job import EnrichmentJob, EnrichmentJobScope
+from irides_core.jobs.enrichment_job_store import EnrichmentJobStore
+from irides_core.jobs.models.enrichment_job import EnrichmentJob, EnrichmentJobScope
 
 
 class EnrichmentService:

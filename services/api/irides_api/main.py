@@ -13,14 +13,14 @@ import secrets
 _STATIC_DIR = Path(__file__).parent / "static"
 _UI_FILE = _STATIC_DIR / "index.html"
 
-from core.db_connector.configurations import ensure_dotenv_loaded
-from core.db_connector.manager import ConnectorManager
-from core.db_connector.models import (
+from irides_core.config.configurations import ensure_dotenv_loaded
+from irides_core.db.manager import ConnectorManager
+from irides_core.db.models import (
     Instance, Schema, Table,
     TableDescription
 )
-from core.db_connector.cache_manager import CacheManager
-from core.db_connector.config_service import ConfigService
+from irides_core.config.cache_manager import CacheManager
+from irides_core.config.config_service import ConfigService
 from api.irides_api.services.instance_service import InstanceService
 from api.irides_api.services.schema_service import SchemaService
 from api.irides_api.services.table_service import TableService
@@ -40,7 +40,7 @@ from api.irides_api.services.redis_health import (
 )
 from api.irides_api.services.response_service import api_response
 from api.irides_api.services.scan_service import ScanService
-from core.db_connector.job_store import JobStore
+from irides_core.jobs.job_store import JobStore
 from api.irides_api.routers.catalog_router import router as catalog_router
 from api.irides_api.routers.enrichment_router import router as enrichment_router
 from api.irides_api.routers.metadata_router import router as metadata_router
@@ -51,59 +51,85 @@ ensure_dotenv_loaded()
 app = FastAPI(
     title="Irides API",
     description="API for connecting to various databases, performing introspection, and running repository discovery.",
-    version="0.2.0",
+    version="0.3.1",
 )
 app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
 
-# Initialize CacheManager
-cache_manager = CacheManager(
-    host=os.getenv("REDIS_HOST", "localhost"),
-    port=int(os.getenv("REDIS_PORT", 6379)),
-    db=int(os.getenv("REDIS_DB", 0)),
-    ttl_seconds=int(os.getenv("REDIS_TTL_SECONDS", 86400)), # Default 1 day
-    socket_connect_timeout=float(os.getenv("REDIS_SOCKET_CONNECT_TIMEOUT_SECONDS", 2)),
-    socket_timeout=float(os.getenv("REDIS_CACHE_SOCKET_TIMEOUT_SECONDS", 2)),
-)
+# Lazily initialized singletons (no Redis/network calls at module import time)
+cache_manager: Optional[CacheManager] = None
+connector_manager: Optional[ConnectorManager] = None
+config_service: Optional[ConfigService] = None
+instance_service: Optional[InstanceService] = None
+schema_service: Optional[SchemaService] = None
+table_service: Optional[TableService] = None
+describe_table_service: Optional[DescribeTableService] = None
+job_store: Optional[JobStore] = None
+scan_service: Optional[ScanService] = None
 
-# Initialize ConnectorManager and Services
-connector_manager = ConnectorManager(cache_manager)
-config_service = ConfigService(connector_manager)
-instance_service = InstanceService(config_service, connector_manager)
-schema_service = SchemaService(config_service, connector_manager)
-table_service = TableService(config_service, connector_manager)
-describe_table_service = DescribeTableService(config_service, connector_manager)
 
-job_store = JobStore(
-    host=os.getenv("REDIS_HOST", "localhost"),
-    port=int(os.getenv("REDIS_PORT", 6379)),
-    db=int(os.getenv("REDIS_DB", 0)),
-    prefix=os.getenv("CACHE_KEY_PREFIX", "irides"),
-    socket_connect_timeout=float(os.getenv("REDIS_SOCKET_CONNECT_TIMEOUT_SECONDS", 2)),
-)
-scan_service = ScanService(job_store, config_service)
+def _get_connector_manager() -> ConnectorManager:
+    global cache_manager, connector_manager
+    if connector_manager is None:
+        if cache_manager is None:
+            cache_manager = CacheManager(
+                host=os.getenv("REDIS_HOST", "localhost"),
+                port=int(os.getenv("REDIS_PORT", 6379)),
+                db=int(os.getenv("REDIS_DB", 0)),
+                ttl_seconds=int(os.getenv("REDIS_TTL_SECONDS", 86400)),
+                socket_connect_timeout=float(os.getenv("REDIS_SOCKET_CONNECT_TIMEOUT_SECONDS", 2)),
+                socket_timeout=float(os.getenv("REDIS_CACHE_SOCKET_TIMEOUT_SECONDS", 2)),
+            )
+        connector_manager = ConnectorManager(cache_manager)
+    return connector_manager
 
 
 def get_config_service() -> ConfigService:
+    global config_service
+    if config_service is None:
+        config_service = ConfigService(_get_connector_manager())
     return config_service
 
 
 def get_instance_service() -> InstanceService:
+    global instance_service
+    if instance_service is None:
+        instance_service = InstanceService(get_config_service(), _get_connector_manager())
     return instance_service
 
 
 def get_schema_service() -> SchemaService:
+    global schema_service
+    if schema_service is None:
+        schema_service = SchemaService(get_config_service(), _get_connector_manager())
     return schema_service
 
 
 def get_table_service() -> TableService:
+    global table_service
+    if table_service is None:
+        table_service = TableService(get_config_service(), _get_connector_manager())
     return table_service
 
 
 def get_describe_table_service() -> DescribeTableService:
+    global describe_table_service
+    if describe_table_service is None:
+        describe_table_service = DescribeTableService(get_config_service(), _get_connector_manager())
     return describe_table_service
 
 
 def get_scan_service() -> ScanService:
+    global job_store, scan_service
+    if scan_service is None:
+        if job_store is None:
+            job_store = JobStore(
+                host=os.getenv("REDIS_HOST", "localhost"),
+                port=int(os.getenv("REDIS_PORT", 6379)),
+                db=int(os.getenv("REDIS_DB", 0)),
+                prefix=os.getenv("CACHE_KEY_PREFIX", "irides"),
+                socket_connect_timeout=float(os.getenv("REDIS_SOCKET_CONNECT_TIMEOUT_SECONDS", 2)),
+            )
+        scan_service = ScanService(job_store, get_config_service())
     return scan_service
 
 
