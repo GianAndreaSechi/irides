@@ -1,24 +1,8 @@
 from typing import Any, Dict
 
-_KNOWN_KEYS = frozenset(
-    {
-        "metadata_key",
-        "config_name",
-        "instance_name",
-        "schema_name",
-        "table_name",
-        "updated_at",
-        "schema_description",
-        "ai_documentation",
-        "owner",
-        "tags",
-        "status",
-        "notes",
-        "classification",
-        "data_classification",
-        "enrichment",
-    }
-)
+from irides_core.contracts.metadata_keys import KNOWN_EXPORT_KEYS
+
+_KNOWN_KEYS = KNOWN_EXPORT_KEYS
 
 
 def _format_wikilink_item(item: Any) -> str:

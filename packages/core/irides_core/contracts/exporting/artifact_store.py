@@ -102,6 +102,12 @@ class FileArtifactStore:
             and "table_name" not in record
         )
 
+    def prism_export_path(self, project_key: str, doc_type: str, fmt: Any) -> Path:
+        """Absolute path of the exported Markdown/OKF file of a Prism document for ``fmt`` (an ``ExportFormat``)."""
+        fmt_value = getattr(fmt, "value", fmt)
+        sub = Path(ExportFormat.OKF.value) / "catalog" if fmt_value == ExportFormat.OKF.value else Path(str(fmt_value))
+        return self.base_dir / sub / self._relative_prism_path({"project_key": project_key, "doc_type": doc_type})
+
     def _relative_prism_path(self, record: Dict[str, Any]) -> Path:
         project_key = str(record.get("project_key") or record.get("project") or "unknown")
         raw_segments = [seg for seg in project_key.split("/") if seg and seg != "."]

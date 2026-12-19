@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from irides_core.contracts.discovery_models import ConfidenceLevel
+from irides_core.contracts.discovery_models import ConfidenceLevel, Provenance
 
 WikiLinkRelation = Literal[
     "fk",
@@ -32,6 +32,8 @@ class WikiLink(BaseModel):
     confidence: ConfidenceLevel = "high"
     origin: RelationshipOrigin = "explicit"
     reason: Optional[str] = None
+    provenance: Optional[Provenance] = None
+    """Set only for agent-produced links (``ai-verified`` / ``ai-unverified``); ``None`` (omitted) = rule/legacy."""
 
     def to_wikilink(self) -> str:
         """Render as `[[target|alias]]`."""
@@ -49,6 +51,8 @@ class InferredRelationship(BaseModel):
     confidence: ConfidenceLevel = "medium"
     origin: RelationshipOrigin = "heuristic"
     reason: Optional[str] = None
+    provenance: Optional[Provenance] = None
+    """Set only for agent-produced relationships (``ai-verified`` / ``ai-unverified``); ``None`` (omitted) = rule/legacy."""
 
 
 class EnrichmentMetadata(BaseModel):

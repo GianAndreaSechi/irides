@@ -10,7 +10,27 @@ from pydantic import BaseModel, Field
 from .scan_job import ScanStatus
 
 
-class EnrichmentJobScope(BaseModel):
+class EnrichmentAgentOptionsMixin(BaseModel):
+    """Optional agentic-mode controls shared by enrichment options, job scopes and API request models.
+
+    ``None`` means "use the worker's ``ENRICH_AGENT*`` / ``ENRICH_AI_KEEP_UNVERIFIED`` environment / defaults".
+    """
+
+    agentic: Optional[bool] = None
+    """Opt-in agentic enrichment (env ENRICH_AGENTIC, default off); independent from ``use_ai``."""
+    agent_max_steps: Optional[int] = Field(default=None, gt=0, le=50)
+    """Maximum agent steps / tool-calling rounds (env ENRICH_AGENT_MAX_STEPS, default 15)."""
+    agent_timeout: Optional[float] = Field(default=None, gt=0, le=900)
+    """Agent wall-clock timeout in seconds (env ENRICH_AGENT_TIMEOUT, default 300)."""
+    agent_max_tokens: Optional[int] = Field(default=None, gt=0, le=1_000_000)
+    """Agent total token budget (env ENRICH_AGENT_MAX_TOKENS, default 200000)."""
+    agent_model: Optional[str] = None
+    """Agent model (env LITELLM_AGENT_MODEL, falling back to LITELLM_MODEL)."""
+    ai_keep_unverified: Optional[bool] = None
+    """Keep agent proposals whose evidence cannot be verified (``ai-unverified``); env ENRICH_AI_KEEP_UNVERIFIED."""
+
+
+class EnrichmentJobScope(EnrichmentAgentOptionsMixin):
     """Execution parameters for an asynchronous `irides-enrichment` job."""
 
     paths: List[str] = Field(default_factory=list)

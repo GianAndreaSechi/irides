@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any, Dict, List
+import re
 import yaml
 
 if TYPE_CHECKING:
@@ -13,8 +14,80 @@ if TYPE_CHECKING:
     )
 
 
+_WS_RE = re.compile(r"\s+")
+_INLINE_SPECIALS_RE = re.compile(r"([\\`*\[\]|])")
+_EDGE_UNDERSCORE_RE = re.compile(r"(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])")
+MAX_SUMMARY_CHARS = 500
+
+
+def _one_line(value: Any) -> str:
+    return _WS_RE.sub(" ", str("" if value is None else value)).strip()
+
+
+def _code(value: Any) -> str:
+    """Text for use inside a backtick code span of a table cell.
+
+    Identifiers (underscores, braces, ...) stay unchanged; backticks are replaced (they would end the span) and
+    pipes are escaped so the table is not broken.
+    """
+    return _one_line(value).replace("`", "'").replace("|", "\\|")
+
+
+def _cell(value: Any) -> str:
+    """Text for a table cell / inline Markdown outside code spans: HTML-escaped, Markdown specials escaped.
+
+    Underscores are only escaped where they could start emphasis (not between alphanumerics, so ``snake_case``
+    identifiers are untouched).
+    """
+    text = _one_line(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    text = _INLINE_SPECIALS_RE.sub(r"\\\1", text)
+    return _EDGE_UNDERSCORE_RE.sub(r"\\_", text)
+
+
+# Backward-compatible alias (pipe + newline escaping only, no Markdown escaping).
 def _escape(value: Any) -> str:
-    return str("" if value is None else value).replace("|", "\\|").replace("\n", " ").strip()
+    return _one_line(value).replace("|", "\\|")
+
+
+_LINK_BAD_RE = re.compile(r"[\[\]|]")
+_WIKILINK_RE = re.compile(r"^\[\[([^\[\]|\r\n]{1,200})(?:\|([^\[\]|\r\n]{1,200}))?\]\]$")
+MAX_LINK_PART_CHARS = 200
+MAX_NOTES_CHARS = 4000
+
+
+def _link_part(value: Any) -> str:
+    """Wikilink target/alias: no brackets, pipes or newlines, length-capped."""
+    return _LINK_BAD_RE.sub("", _one_line(value))[:MAX_LINK_PART_CHARS].strip()
+
+
+def _wikilink(target: Any, alias: Any = None) -> str:
+    t = _link_part(target)
+    a = _link_part(alias) or t
+    return f"[[{t}|{a}]]" if t else ""
+
+
+def _wikilink_str(raw: Any) -> str:
+    """Accept an existing ``[[target|alias]]`` string only if well-formed, otherwise rebuild it from sanitised parts."""
+    text = str(raw)
+    if _WIKILINK_RE.match(text):
+        return text
+    m = re.match(r"^\s*\[\[(.*?)(?:\|(.*?))?\]\]\s*$", text, re.DOTALL)
+    return _wikilink(m.group(1), m.group(2)) if m else _wikilink(text)
+
+
+def _notes_text(value: Any) -> str:
+    """Free-form notes: escaped line by line (paragraphs kept), length-capped."""
+    return "\n".join(
+        re.sub(r"^(\s*)([#>])", r"\1\\\2", _cell(line)) for line in str(value)[:MAX_NOTES_CHARS].splitlines()
+    )
+
+
+def _summary_text(value: Any) -> str:
+    """Single-line, escaped, length-capped summary."""
+    text = _one_line(value)
+    if len(text) > MAX_SUMMARY_CHARS:
+        text = text[: MAX_SUMMARY_CHARS - 1].rstrip() + "…"
+    return _cell(text)
 
 
 def _as_dict(doc_or_record: Any) -> Dict[str, Any]:
@@ -31,16 +104,58 @@ def _format_evidence(items: List[Any], limit: int = 3) -> str:
     rendered: List[str] = []
     for item in items[:limit]:
         if isinstance(item, dict):
-            path, symbol = item.get("path", ""), item.get("symbol")
+            path, symbol, line = item.get("path", ""), item.get("symbol"), item.get("line")
         elif hasattr(item, "path"):
-            path, symbol = getattr(item, "path", ""), getattr(item, "symbol", None)
+            path, symbol, line = (
+                getattr(item, "path", ""),
+                getattr(item, "symbol", None),
+                getattr(item, "line", None),
+            )
         else:
-            path, symbol = str(item), None
+            path, symbol, line = str(item), None, None
+        if line:
+            path = f"{path}:{line}"
         label = path if not symbol else f"{path} ({symbol})"
-        rendered.append(f"`{_escape(label)}`")
+        rendered.append(f"`{_code(label)}`")
     if len(items) > limit:
         rendered.append(f"+{len(items) - limit} more")
     return ", ".join(rendered)
+
+
+def _provenance_marker(item: Dict[str, Any]) -> str:
+    prov = item.get("provenance")
+    if prov == "ai-verified":
+        return " _(AI, verified)_"
+    if prov == "ai-unverified":
+        return " _(AI, unverified)_"
+    if prov == "override":
+        return " _(override)_"
+    return ""
+
+
+def _summary_lines(record: Dict[str, Any]) -> List[str]:
+    """Blockquote summary; AI-refined docs flag the summary text as AI-generated."""
+    out = ["", f"> {_summary_text(record['summary'])}"]
+    if record.get("mode") == "ai":
+        out.append("> _AI-generated summary._")
+    return out
+
+
+_FALSE_FLAG_KEYS = ("dependency_only", "from_fixtures", "dynamic")
+
+
+def _prune_false_flags(items: List[Any]) -> List[Any]:
+    """Drop default optional flags (False booleans, ``provenance: rule``) so frontmatter stays unchanged."""
+    pruned: List[Any] = []
+    for item in items:
+        if isinstance(item, dict):
+            item = {
+                k: v
+                for k, v in item.items()
+                if not (k in _FALSE_FLAG_KEYS and v is False) and not (k == "provenance" and v == "rule")
+            }
+        pruned.append(item)
+    return pruned
 
 
 def _dump_frontmatter(payload: Dict[str, Any]) -> str:
@@ -57,24 +172,24 @@ def _governance_section_lines(record: Dict[str, Any], heading: str) -> List[str]
     lines: List[str] = []
     gov: List[str] = []
     if record.get("owner"):
-        gov.append(f"- Owner: `{record['owner']}`")
+        gov.append(f"- Owner: `{_code(record['owner'])}`")
     if record.get("status"):
-        gov.append(f"- Status: `{record['status']}`")
+        gov.append(f"- Status: `{_code(record['status'])}`")
     classification = record.get("classification") or record.get("data_classification")
     if classification:
-        gov.append(f"- Classification: `{classification}`")
+        gov.append(f"- Classification: `{_code(classification)}`")
     if record.get("tags"):
         tags_val = record["tags"]
         tags_str = (
-            ", ".join(f"`{t}`" for t in tags_val)
+            ", ".join(f"`{_code(t)}`" for t in tags_val)
             if isinstance(tags_val, list)
-            else f"`{tags_val}`"
+            else f"`{_code(tags_val)}`"
         )
         gov.append(f"- Tags: {tags_str}")
     if gov:
         lines.extend(["", f"{heading} Governance", ""] + gov)
     if record.get("notes"):
-        lines.extend(["", f"{heading} Notes", "", str(record["notes"])])
+        lines.extend(["", f"{heading} Notes", "", _notes_text(record["notes"])])
     return lines
 
 
@@ -107,21 +222,25 @@ def render_prism_database_markdown(
         fm["mode"] = record.get("mode", "static")
         if record.get("summary"):
             fm["summary"] = record["summary"]
-        fm["instances"] = instances
-        fm["tables"] = tables
+        fm["instances"] = _prune_false_flags(instances)
+        fm["tables"] = _prune_false_flags(tables)
+        if record.get("doubts"):
+            fm["doubts"] = record["doubts"]
         lines.extend([_dump_frontmatter(fm), ""])
 
     enrichment = record.get("enrichment") if isinstance(record.get("enrichment"), dict) else None
 
     if not okf_body:
-        lines.append(f"# Database Overview — {project}")
+        lines.append(f"# Database Overview — {_cell(project)}")
         if record.get("summary"):
-            lines.extend(["", f"> {record['summary']}"])
+            lines.extend(_summary_lines(record))
     elif record.get("summary"):
-        lines.extend([f"{heading} Summary", "", str(record["summary"])])
+        lines.extend([f"{heading} Summary", "", _summary_text(record["summary"])])
+        if record.get("mode") == "ai":
+            lines.extend(["", "_AI-generated summary._"])
 
     if enrichment and enrichment.get("tldr"):
-        lines.extend(["", f"{heading} TL;DR", "", str(enrichment["tldr"])])
+        lines.extend(["", f"{heading} TL;DR", "", _summary_text(enrichment["tldr"])])
 
     lines.extend(_governance_section_lines(record, heading))
 
@@ -139,12 +258,16 @@ def render_prism_database_markdown(
             if host_display and port:
                 host_display = f"{host_display}:{port}"
             inst_name = inst.get("instance")
+            type_cell = _cell(inst.get("db_type"))
+            if inst.get("dependency_only"):
+                type_cell += " _(dependency only)_"
+            type_cell += _provenance_marker(inst)
             lines.append(
                 "| {db_type} | {instance} | {host} | {confidence} | {evidence} |".format(
-                    db_type=_escape(inst.get("db_type")),
-                    instance=f"`{_escape(inst_name)}`" if inst_name else "",
-                    host=f"`{_escape(host_display)}`" if host_display else "",
-                    confidence=_escape(inst.get("confidence", "medium")),
+                    db_type=type_cell,
+                    instance=f"`{_code(inst_name)}`" if inst_name else "",
+                    host=f"`{_code(host_display)}`" if host_display else "",
+                    confidence=_cell(inst.get("confidence", "medium")),
                     evidence=_format_evidence(inst.get("evidence") or []),
                 )
             )
@@ -160,9 +283,9 @@ def render_prism_database_markdown(
             sch_name = str(lt.get("schema_name") or "").lower()
             inst_name = str(lt.get("instance") or "").lower()
             if tbl_name:
-                linked_lookup[(inst_name, sch_name, tbl_name)] = lt["wikilink"]
-                linked_lookup[("", sch_name, tbl_name)] = lt["wikilink"]
-                linked_lookup[("", "", tbl_name)] = lt["wikilink"]
+                linked_lookup[(inst_name, sch_name, tbl_name)] = _wikilink_str(lt["wikilink"])
+                linked_lookup[("", sch_name, tbl_name)] = _wikilink_str(lt["wikilink"])
+                linked_lookup[("", "", tbl_name)] = _wikilink_str(lt["wikilink"])
 
     lines.extend(["", f"{heading} Tables Involved", ""])
     if tables:
@@ -182,15 +305,20 @@ def render_prism_database_markdown(
                 or linked_lookup.get(("", str(schema_name or "").lower(), raw_table.lower()))
                 or linked_lookup.get(("", "", raw_table.lower()))
             )
-            table_cell = f"`{_escape(raw_table)}` ({wlink})" if wlink else f"`{_escape(raw_table)}`"
+            table_cell = f"`{_code(raw_table)}` ({wlink})" if wlink else f"`{_code(raw_table)}`"
+            if tbl.get("dynamic"):
+                table_cell += " _(dynamic)_"
+            if tbl.get("from_fixtures"):
+                table_cell += " _(fixtures only)_"
+            table_cell += _provenance_marker(tbl)
             lines.append(
                 "| {db_type} | {instance} | {schema} | {table} | {usage} | {confidence} | {evidence} |".format(
-                    db_type=_escape(tbl.get("db_type") or ""),
-                    instance=f"`{_escape(inst_name)}`" if inst_name else "",
-                    schema=f"`{_escape(schema_name)}`" if schema_name else "",
+                    db_type=_cell(tbl.get("db_type") or ""),
+                    instance=f"`{_code(inst_name)}`" if inst_name else "",
+                    schema=f"`{_code(schema_name)}`" if schema_name else "",
                     table=table_cell,
-                    usage=_escape(usage_str),
-                    confidence=_escape(tbl.get("confidence", "medium")),
+                    usage=_cell(usage_str),
+                    confidence=_cell(tbl.get("confidence", "medium")),
                     evidence=_format_evidence(tbl.get("evidence") or []),
                 )
             )
@@ -202,13 +330,14 @@ def render_prism_database_markdown(
         seen_links = set()
         for wl in enrichment.get("wikilinks") or []:
             if isinstance(wl, str):
-                wstr, rel, reason = wl, "related", None
+                wstr, rel, reason = _wikilink_str(wl), "related", None
             elif isinstance(wl, dict) and wl.get("target"):
-                alias = wl.get("alias") or wl["target"]
-                wstr = f"[[{wl['target']}|{alias}]]"
-                rel = wl.get("relation") or "related"
-                reason = wl.get("reason")
+                wstr = _wikilink(wl["target"], wl.get("alias"))
+                rel = _cell(wl.get("relation") or "related")
+                reason = _cell(wl.get("reason")) if wl.get("reason") else None
             else:
+                continue
+            if not wstr:
                 continue
             if (rel, wstr) in seen_links:
                 continue
@@ -217,6 +346,32 @@ def render_prism_database_markdown(
             link_lines.append(f"- {rel}: {wstr}{suffix}")
         if link_lines:
             lines.extend(["", f"{heading} Related Catalog Links", ""] + link_lines)
+
+    doubts = record.get("doubts") or []
+    if doubts:
+        lines.extend(
+            [
+                "",
+                f"{heading} Doubts / to verify",
+                "",
+                "| Kind | Subject | Reason | Evidence |",
+                "| --- | --- | --- | --- |",
+            ]
+        )
+        for doubt in doubts:
+            reason = _cell(doubt.get("reason"))
+            kind = _cell(doubt.get("kind"))
+            if doubt.get("resolved"):
+                kind = f"{kind} (resolved)"
+                reason = f"{reason} **Resolved:** {_cell(doubt.get('resolution'))}"
+            lines.append(
+                "| {kind} | {subject} | {reason} | {evidence} |".format(
+                    kind=kind,
+                    subject=f"`{_code(doubt.get('subject'))}`",
+                    reason=reason,
+                    evidence=_format_evidence(doubt.get("evidence") or []),
+                )
+            )
 
     return "\n".join(lines).lstrip("\n").rstrip() + "\n"
 
@@ -249,15 +404,17 @@ def render_prism_technology_markdown(
         fm["mode"] = record.get("mode", "static")
         if record.get("summary"):
             fm["summary"] = record["summary"]
-        fm["technologies"] = technologies
+        fm["technologies"] = _prune_false_flags(technologies)
         lines.extend([_dump_frontmatter(fm), ""])
 
     if not okf_body:
-        lines.append(f"# Technology Overview — {project}")
+        lines.append(f"# Technology Overview — {_cell(project)}")
         if record.get("summary"):
-            lines.extend(["", f"> {record['summary']}"])
+            lines.extend(_summary_lines(record))
     elif record.get("summary"):
-        lines.extend([f"{heading} Summary", "", str(record["summary"])])
+        lines.extend([f"{heading} Summary", "", _summary_text(record["summary"])])
+        if record.get("mode") == "ai":
+            lines.extend(["", "_AI-generated summary._"])
 
     lines.extend(_governance_section_lines(record, heading))
 
@@ -281,10 +438,10 @@ def render_prism_technology_markdown(
             ver = tech.get("version")
             lines.append(
                 "| {name} | {version} | {purpose} | {confidence} | {evidence} |".format(
-                    name=_escape(tech.get("name")),
-                    version=f"`{_escape(ver)}`" if ver else "",
-                    purpose=_escape(tech.get("purpose") or ""),
-                    confidence=_escape(tech.get("confidence", "medium")),
+                    name=_cell(tech.get("name")) + _provenance_marker(tech),
+                    version=f"`{_code(ver)}`" if ver else "",
+                    purpose=_cell(tech.get("purpose") or ""),
+                    confidence=_cell(tech.get("confidence", "medium")),
                     evidence=_format_evidence(tech.get("evidence") or []),
                 )
             )
@@ -333,7 +490,7 @@ def render_prism_okf(record: Dict[str, Any]) -> str:
         frontmatter["tags"] = record["tags"]
     frontmatter["managed_by"] = record.get("managed_by", "irides")
 
-    generated_meta: Dict[str, Any] = {"by": "irides-prism/0.2.0"}
+    generated_meta: Dict[str, Any] = {"by": "irides-prism/0.3.1"}
     if record.get("updated_at"):
         generated_meta["at"] = record["updated_at"]
     frontmatter["generated"] = generated_meta
@@ -358,26 +515,27 @@ def render_prism_okf(record: Dict[str, Any]) -> str:
         frontmatter["notes"] = record["notes"]
 
     if doc_type == "database":
-        frontmatter["instances"] = record.get("instances") or []
-        frontmatter["tables"] = record.get("tables") or []
+        frontmatter["instances"] = _prune_false_flags(record.get("instances") or [])
+        frontmatter["tables"] = _prune_false_flags(record.get("tables") or [])
+        if record.get("doubts"):
+            frontmatter["doubts"] = record["doubts"]
     else:
-        frontmatter["technologies"] = record.get("technologies") or []
+        frontmatter["technologies"] = _prune_false_flags(record.get("technologies") or [])
 
     enrichment = record.get("enrichment") if isinstance(record.get("enrichment"), dict) else None
     if enrichment:
         if enrichment.get("tldr"):
-            frontmatter["tldr"] = str(enrichment["tldr"])
+            frontmatter["tldr"] = _one_line(enrichment["tldr"])[:MAX_SUMMARY_CHARS]
         wikilinks = []
         seen_links = set()
         for wl in enrichment.get("wikilinks") or []:
             if isinstance(wl, str):
-                rendered = wl
+                rendered = _wikilink_str(wl)
             elif isinstance(wl, dict) and wl.get("target"):
-                alias = wl.get("alias") or wl["target"]
-                rendered = f"[[{wl['target']}|{alias}]]"
+                rendered = _wikilink(wl["target"], wl.get("alias"))
             else:
                 continue
-            if rendered not in seen_links:
+            if rendered and rendered not in seen_links:
                 seen_links.add(rendered)
                 wikilinks.append(rendered)
         if wikilinks:

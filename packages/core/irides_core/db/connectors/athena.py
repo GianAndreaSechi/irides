@@ -16,10 +16,12 @@ from irides_core.config.cache_manager import CacheManager, hash_auth_context
 
 class AthenaConnector(BaseConnector):
     """
-    A database connector for Amazon Athena backed by the AWS Glue Data Catalog.
+    A database connector for Amazon Athena data catalogs.
 
     Connection params:
-        - catalog (str): Glue catalog name. Default: "AwsDataCatalog".
+        - catalog (str): Default: "AwsDataCatalog". Only used for the cache /
+          auth fingerprint; the catalog used for metadata calls is the instance
+          name (every Athena data catalog is listed as an instance).
         - region (str): AWS region (required).
         - s3_output_location (str): S3 URI for Athena query results (required for
           query execution, not used for metadata operations).
@@ -27,7 +29,9 @@ class AthenaConnector(BaseConnector):
         - aws_secret_access_key (str): Optional.
         - aws_session_token (str): Optional.
 
-    Metadata is fetched via the Glue API (faster than running Athena queries).
+    Metadata is fetched via the Athena metadata API (ListTableMetadata /
+    GetTableMetadata), which is catalog-aware, so federated and cross-account
+    catalogs work (faster than running Athena queries).
     Foreign keys and primary keys are not enforced by Athena and are therefore
     always returned as empty / None.
     """
@@ -61,13 +65,19 @@ class AthenaConnector(BaseConnector):
 
         try:
             self._athena = boto3.client("athena", **boto_kwargs)
-            self._glue = boto3.client("glue", **boto_kwargs)
             # Lightweight connectivity check
             self._athena.list_data_catalogs()
             logger.info(f"Successfully connected to Athena (region={self.region}, catalog={self.catalog})")
         except (BotoCoreError, ClientError) as e:
             logger.exception("Failed to connect to Athena.")
             raise ConnectionError(f"Failed to connect to Athena: {e}")
+
+    @staticmethod
+    def _is_not_found(exc: Exception) -> bool:
+        code = ""
+        if isinstance(exc, ClientError) and hasattr(exc, "response"):
+            code = (exc.response.get("Error") or {}).get("Code", "")
+        return code in ("MetadataException", "EntityNotFoundException") or "not found" in str(exc).lower()
 
     def _cache_scope(self) -> str:
         auth = getattr(self, "_auth_fingerprint", "")
@@ -157,7 +167,7 @@ class AthenaConnector(BaseConnector):
         return tables
 
     # ------------------------------------------------------------------
-    # describe_table  →  columns + partition keys via Glue GetTable
+    # describe_table  →  columns + partition keys via Athena GetTableMetadata
     # ------------------------------------------------------------------
 
     def describe_table(
@@ -173,19 +183,22 @@ class AthenaConnector(BaseConnector):
             return TableDescription(**cached_data)
 
         try:
-            response = self._glue.get_table(
+            response = self._athena.get_table_metadata(
+                CatalogName=instance_name,
                 DatabaseName=schema_name,
-                Name=table_name,
+                TableName=table_name,
             )
         except (BotoCoreError, ClientError) as e:
-            logger.exception(f"Failed to describe table '{instance_name}.{schema_name}.{table_name}'.")
-            raise RuntimeError(
-                f"Failed to describe table '{instance_name}.{schema_name}.{table_name}': {e}"
-            )
+            fqn = f"{instance_name}.{schema_name}.{table_name}"
+            if self._is_not_found(e):
+                logger.error(f"Table '{fqn}' not found: {e}")
+            else:
+                logger.exception(f"Failed to describe table '{fqn}'.")
+            raise RuntimeError(f"Failed to describe table '{fqn}': {e}")
 
-        glue_table = response["Table"]
-        storage_cols = glue_table.get("StorageDescriptor", {}).get("Columns", [])
-        partition_keys = glue_table.get("PartitionKeys", [])
+        metadata = response["TableMetadata"]
+        storage_cols = metadata.get("Columns", [])
+        partition_keys = metadata.get("PartitionKeys", [])
 
         columns = [
             Column(
