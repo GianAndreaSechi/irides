@@ -1,3 +1,4 @@
+# irides-prism: ignore-file
 """Security guards: file exclusion, URI credential stripping, and secret redaction."""
 
 from __future__ import annotations
@@ -7,6 +8,8 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Optional
 from urllib.parse import urlparse
+
+from irides_core.security.redaction import redact_secrets  # noqa: F401  (re-exported for compatibility)
 
 
 EXCLUDED_DIRS = frozenset(
@@ -52,12 +55,38 @@ SENSITIVE_FILE_PATTERNS = (
     "*.p12",
     "*.pfx",
     "*.jks",
+    "*.keystore",
     "id_rsa*",
     "id_ed25519*",
-    "*credentials*.json",
+    "id_ecdsa*",
+    "id_dsa*",
+    "*credentials*",
     "*service-account*.json",
+    "*secret*.json",
     "*secret*.yaml",
     "*secret*.yml",
+    "*.env",
+    ".envrc",
+    ".npmrc",
+    ".pypirc",
+    ".pgpass",
+    ".netrc",
+    ".git-credentials",
+    "*.tfvars",
+    "*.tfvars.json",
+    "*.tfstate",
+    "*.tfstate.*",
+    "kubeconfig",
+    "kubeconfig.*",
+    ".kube",
+    ".htpasswd",
+    "*.ovpn",
+    "*.kdbx",
+)
+
+# (parent directory name, file name) pairs that are sensitive only in that location
+SENSITIVE_PATH_SUFFIXES = frozenset(
+    {(".docker", "config.json"), (".aws", "config"), (".aws", "credentials"), (".ssh", "config")}
 )
 
 MAX_SCAN_FILE_BYTES = 512 * 1024
@@ -91,20 +120,6 @@ _SCHEME_TO_DB_TYPE = {
     "cassandra": "cassandra",
 }
 
-_SENSITIVE_ASSIGNMENT_RE = re.compile(
-    r"(?i)(\b(?:password|passwd|pwd|secret|api_key|apikey|access_key|secret_key|token|auth_token|private_key)\b\s*[:=]\s*['\"]?)([^\s'\",;}{]+)(['\"]?)"
-)
-_URI_CREDS_RE = re.compile(r"([A-Za-z][A-Za-z0-9+.\-]*://)([^/\s:@]+):([^/\s@]+)@")
-_BEARER_RE = re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._\-+/=]{8,}")
-_TOKEN_PATTERNS = (
-    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
-    re.compile(r"\bghp_[A-Za-z0-9]{20,}\b"),
-    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"),
-    re.compile(r"\bglpat-[A-Za-z0-9_\-]{16,}\b"),
-    re.compile(r"\bsk-[A-Za-z0-9_\-]{16,}\b"),
-)
-
-
 def is_excluded_dir(name: str) -> bool:
     """Return True if a directory should never be walked during repository scanning."""
     if name in EXCLUDED_DIRS:
@@ -115,8 +130,10 @@ def is_excluded_dir(name: str) -> bool:
 def is_sensitive_file(path: Path) -> bool:
     """Return True if a file is an unredacted env/key/credential file that must be skipped."""
     lower = path.name.lower()
-    if lower == ".env" or lower.startswith(".env."):
+    if lower == ".env" or lower.startswith(".env"):
         return lower not in ALLOWED_ENV_TEMPLATES
+    if (path.parent.name.lower(), lower) in SENSITIVE_PATH_SUFFIXES:
+        return True
     return any(fnmatch.fnmatch(lower, pattern) for pattern in SENSITIVE_FILE_PATTERNS)
 
 
@@ -141,24 +158,6 @@ def is_allowed_scan_file(path: Path) -> bool:
     if size > MAX_SCAN_FILE_BYTES:
         return False
     return not is_binary_file(path)
-
-
-def redact_secrets(text: str) -> str:
-    """Mask passwords, tokens, API keys, and URI credentials in arbitrary text."""
-    redacted = _URI_CREDS_RE.sub(r"\1***:***@", text)
-    redacted = _BEARER_RE.sub(r"\1***", redacted)
-    for pattern in _TOKEN_PATTERNS:
-        redacted = pattern.sub("***", redacted)
-
-    def _mask_assignment(match: re.Match[str]) -> str:
-        prefix, value, suffix = match.group(1), match.group(2), match.group(3)
-        if value.startswith("${") or value.startswith("$"):
-            return match.group(0)
-        if value.lower() in {"none", "null", "true", "false", "changeme", "example", "xxx", "***"}:
-            return match.group(0)
-        return f"{prefix}***{suffix}"
-
-    return _SENSITIVE_ASSIGNMENT_RE.sub(_mask_assignment, redacted)
 
 
 def sanitize_connection_uri(uri: str) -> Optional[Dict[str, Any]]:

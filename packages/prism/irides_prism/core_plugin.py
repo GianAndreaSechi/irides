@@ -5,14 +5,14 @@ from __future__ import annotations
 from typing import Any
 
 from .models import PrismOptions, PrismReport
-from .runner import run_prism
+from .pipeline.runner import run_prism
 
 
 class PrismPlugin:
     """DiscoveryPlugin implementation exposing `irides-prism` via `irides_core`."""
 
     name = "prism"
-    version = "0.2.0"
+    version = "0.3.1"
     capability = "discovery"
 
     def run(self, options: PrismOptions | dict[str, Any]) -> PrismReport:

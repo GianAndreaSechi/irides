@@ -90,6 +90,41 @@ def _run_git(
     return proc.stdout.strip()
 
 
+PROTECTED_BRANCH_NAMES = frozenset(
+    {"main", "master", "develop", "trunk", "production", "prod", "head"}
+)
+
+_INVALID_BRANCH_RE = re.compile(r"[\s\x00-\x1f\x7f~^:?*\[\\]")
+
+
+def validate_pr_branch(branch: str, *, base_branch: Optional[str] = None) -> str:
+    """Validate that `branch` is a safe, non-protected Git branch name for PR pushes."""
+    if not isinstance(branch, str):
+        raise ValueError("Invalid PR branch name: expected a string.")
+    cleaned = branch.strip()
+    if (
+        not cleaned
+        or cleaned != branch
+        or cleaned.startswith(("-", "/"))
+        or cleaned.endswith(("/", ".lock", "."))
+        or ".." in cleaned
+        or "@{" in cleaned
+        or "//" in cleaned
+        or _INVALID_BRANCH_RE.search(cleaned)
+    ):
+        raise ValueError(f"Invalid PR branch name: {branch!r}")
+    if cleaned.lower() in PROTECTED_BRANCH_NAMES:
+        raise ValueError(
+            f"Refusing to use protected branch '{cleaned}' for automated PR commits/pushes. "
+            "Specify a dedicated feature branch (e.g. 'irides/docs-update')."
+        )
+    if base_branch and cleaned.lower() == base_branch.strip().lower():
+        raise ValueError(
+            f"Refusing to use PR branch '{cleaned}' equal to base branch '{base_branch.strip()}'."
+        )
+    return cleaned
+
+
 class GitWorkspace:
     """Context manager yielding a local repo directory for scanning and optional PR push."""
 
@@ -159,8 +194,28 @@ class GitWorkspace:
     def prepare_branch(self, branch: str, base_branch: Optional[str] = None) -> str:
         if not self.is_git:
             raise RuntimeError(f"Directory '{self.repo_root}' is not a Git repository.")
+        validate_pr_branch(branch, base_branch=base_branch)
         self.ensure_clean()
         resolved_base = self.detect_base_branch(base_branch)
+        validate_pr_branch(branch, base_branch=resolved_base)
+        _run_git(["check-ref-format", "--branch", branch], cwd=self.repo_root)
+        # In shallow single-branch clones, populate the remote-tracking ref if the PR branch
+        # already exists on origin so `--force-with-lease` can safely update existing PRs.
+        if self.remote_url:
+            try:
+                _run_git(
+                    [
+                        "fetch",
+                        "--depth",
+                        "1",
+                        "origin",
+                        f"+refs/heads/{branch}:refs/remotes/origin/{branch}",
+                    ],
+                    cwd=self.repo_root,
+                    auth_url=self.remote_url,
+                )
+            except RuntimeError:
+                pass
         current = _run_git(["rev-parse", "--abbrev-ref", "HEAD"], cwd=self.repo_root)
         if current != branch:
             _run_git(["checkout", "-B", branch], cwd=self.repo_root)
@@ -174,6 +229,7 @@ class GitWorkspace:
         *,
         push: bool = True,
     ) -> Optional[str]:
+        validate_pr_branch(branch)
         if not files:
             return None
         rel_files: List[str] = []
@@ -210,5 +266,17 @@ class GitWorkspace:
         if push:
             if not self.remote_url:
                 raise RuntimeError("Cannot push: repository has no 'origin' remote.")
-            _run_git(["push", "-f", "-u", "origin", branch], cwd=self.repo_root, auth_url=self.remote_url)
+            remote_ref_proc = subprocess.run(
+                ["git", "-C", str(self.repo_root), "rev-parse", "--verify", f"refs/remotes/origin/{branch}"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            expected_remote = remote_ref_proc.stdout.strip() if remote_ref_proc.returncode == 0 else ""
+            lease = f"--force-with-lease=refs/heads/{branch}:{expected_remote}"
+            _run_git(
+                ["push", lease, "-u", "origin", branch],
+                cwd=self.repo_root,
+                auth_url=self.remote_url,
+            )
         return sha

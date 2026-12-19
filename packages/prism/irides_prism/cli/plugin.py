@@ -7,8 +7,8 @@ from typing import Any
 
 from irides_cli.plugins import CLIPlugin
 
-from .cli_standalone import add_prism_arguments, options_from_args
-from .runner import run_prism
+from .standalone import add_prism_arguments, options_from_args
+from ..pipeline.runner import run_prism
 
 
 def _handle_prism(args: argparse.Namespace) -> Any:

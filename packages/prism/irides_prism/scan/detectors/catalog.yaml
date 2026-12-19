@@ -1,3 +1,4 @@
+# irides-prism: ignore-file
 technologies:
   # --- Cloud & Storage ---
   - canonical_id: aws-s3
@@ -8,6 +9,13 @@ technologies:
     uri_prefixes: ["s3://", "s3a://", "s3n://"]
     terraform_prefixes: ["aws_s3_"]
     imports: ["boto3", "s3fs", "@aws-sdk/client-s3"]
+
+  - canonical_id: aws-sdk-php
+    name: AWS SDK for PHP
+    category: Cloud & Storage
+    purpose: AWS API client for PHP (S3, Athena, DynamoDB, ...)
+    packages: [aws/aws-sdk-php]
+    imports: ["Aws"]
 
   - canonical_id: aws-glue
     name: AWS Glue
@@ -158,14 +166,21 @@ technologies:
     category: Data & Analytics
     purpose: Serverless interactive query service over S3
     terraform_prefixes: ["aws_athena_"]
-    packages: [pyathena]
+    packages: [pyathena, awswrangler]
+    imports: ["pyathena", "awswrangler"]
+    # Regexes searched (case-sensitive) in source files; first match per file is recorded with its line
+    code_patterns:
+      - 'client\(\s*[''"]athena[''"]'
+      - '\bwr\.athena\.'
+      - '\bstart_query_execution\b'
+      - '\bQueryExecutionContext\b'
 
   # --- Databases & Caching ---
   - canonical_id: postgresql
     name: PostgreSQL
     category: Databases & Caching
     purpose: Relational database
-    packages: [psycopg2, psycopg2-binary, psycopg, asyncpg, pg, "@prisma/client"]
+    packages: [psycopg2, psycopg2-binary, psycopg, asyncpg, pg, "@prisma/client", ext-pdo_pgsql, ext-pgsql]
     docker_images: ["postgres", "postgis/postgis", "timescale/timescaledb"]
     terraform_prefixes: ["aws_db_instance", "aws_rds_cluster", "google_sql_database", "azurerm_postgresql"]
     uri_prefixes: ["postgresql://", "postgres://", "jdbc:postgresql://"]
@@ -174,7 +189,7 @@ technologies:
     name: MySQL / MariaDB
     category: Databases & Caching
     purpose: Relational database
-    packages: [mysql-connector-python, pymysql, mysqlclient, mysql2, aiomysql]
+    packages: [mysql-connector-python, pymysql, mysqlclient, mysql2, aiomysql, ext-pdo_mysql, ext-mysqli, ext-mysqlnd]
     docker_images: ["mysql", "mariadb"]
     uri_prefixes: ["mysql://", "mariadb://", "jdbc:mysql://"]
 
@@ -182,14 +197,14 @@ technologies:
     name: SQLite
     category: Databases & Caching
     purpose: Embedded relational database
-    packages: [aiosqlite, better-sqlite3, sqlite3]
+    packages: [aiosqlite, better-sqlite3, sqlite3, ext-pdo_sqlite, ext-sqlite3]
     uri_prefixes: ["sqlite:///"]
 
   - canonical_id: mongodb
     name: MongoDB
     category: Databases & Caching
     purpose: Document NoSQL database
-    packages: [pymongo, motor, mongoose, mongodb]
+    packages: [pymongo, motor, mongoose, mongodb, mongodb/mongodb, doctrine/mongodb-odm, ext-mongodb]
     docker_images: ["mongo"]
     uri_prefixes: ["mongodb://", "mongodb+srv://"]
 
@@ -197,7 +212,7 @@ technologies:
     name: Redis
     category: Databases & Caching
     purpose: In-memory cache, streams, and message broker
-    packages: [redis, aioredis, ioredis, "@redis/client"]
+    packages: [redis, aioredis, ioredis, "@redis/client", predis/predis, ext-redis]
     docker_images: ["redis", "bitnami/redis"]
     terraform_prefixes: ["aws_elasticache_"]
     uri_prefixes: ["redis://", "rediss://"]
@@ -279,6 +294,26 @@ technologies:
     packages: [sqlalchemy, alembic]
     files: ["alembic.ini"]
     imports: ["sqlalchemy", "alembic"]
+
+  - canonical_id: doctrine
+    name: Doctrine ORM
+    category: Frameworks & Runtime
+    purpose: PHP ORM and database abstraction layer
+    packages: [doctrine/orm, doctrine/dbal, doctrine/doctrine-bundle]
+    imports: ["Doctrine\\ORM", "Doctrine\\DBAL"]
+
+  - canonical_id: laravel
+    name: Laravel
+    category: Frameworks & Runtime
+    purpose: PHP web framework
+    packages: [laravel/framework, illuminate/database, laravel/lumen-framework]
+    imports: ["Illuminate\\Database"]
+
+  - canonical_id: symfony
+    name: Symfony
+    category: Frameworks & Runtime
+    purpose: PHP web framework
+    packages: [symfony/framework-bundle, symfony/flex]
 
   - canonical_id: prisma
     name: Prisma

@@ -9,7 +9,7 @@ from typing import Literal, Optional
 
 from irides_core import is_irides_managed_markdown
 
-from .models import FileWriteOutcome
+from ..models import FileWriteOutcome
 
 
 def _find_case_insensitive_match(directory: Path, target_filename: str) -> Optional[Path]:

@@ -1,3 +1,4 @@
+# irides-prism: ignore-file
 """Rule-based prominent technology detector backed by catalog.yaml."""
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import yaml
 
 from irides_core import ConfidenceLevel, DocEvidence, TechnologyEntry, TechnologyOverviewDoc
 
-from .base import ScanContext
+from ..context import ScanContext
 
 _CATALOG_PATH = Path(__file__).with_name("catalog.yaml")
 
@@ -23,8 +24,12 @@ _GRADLE_DEP_RE = re.compile(r"""['"]([A-Za-z0-9_.\-]+):([A-Za-z0-9_.\-]+)(?::([^
 _TF_RESOURCE_RE = re.compile(r'resource\s+"([A-Za-z0-9_]+)"\s+"([A-Za-z0-9_\-]+)"')
 _PY_IMPORT_RE = re.compile(r"^\s*(?:from\s+([A-Za-z0-9_.]+)\s+import|import\s+([A-Za-z0-9_.]+))", re.MULTILINE)
 _JS_IMPORT_RE = re.compile(r"""(?:from\s+['"]([^'"]+)['"]|require\(\s*['"]([^'"]+)['"]\s*\))""")
+_PHP_USE_RE = re.compile(r"(?m)^\s*use\s+([A-Za-z0-9_\\]+)")
 
 _CONFIDENCE_RANK = {"low": 1, "medium": 2, "high": 3}
+
+
+_CODE_PATTERN_SUFFIXES = frozenset({".py", ".js", ".ts", ".jsx", ".tsx", ".java", ".go"})
 
 
 def _norm_pkg(name: str) -> str:
@@ -100,8 +105,14 @@ class TechnologyDetector:
         tf_index: List[Tuple[str, Dict[str, Any]]] = []
         uri_index: List[Tuple[str, Dict[str, Any]]] = []
         import_index: List[Tuple[str, Dict[str, Any]]] = []
+        code_index: List[Tuple["re.Pattern[str]", Dict[str, Any]]] = []
 
         for spec in self.catalog:
+            for pattern in spec.get("code_patterns") or []:
+                try:
+                    code_index.append((re.compile(str(pattern)), spec))
+                except re.error:
+                    continue
             for pkg in spec.get("packages") or []:
                 pkg_index.setdefault(_norm_pkg(pkg), []).append(spec)
             for pattern in spec.get("files") or []:
@@ -122,13 +133,14 @@ class TechnologyDetector:
             symbol: Optional[str] = None,
             detail: Optional[str] = None,
             version: Optional[str] = None,
+            line: Optional[int] = None,
         ) -> None:
             cid = spec["canonical_id"]
             if cid not in accs:
                 accs[cid] = _TechAccumulator(spec)
             accs[cid].add_match(
                 confidence,
-                DocEvidence(path=path, symbol=symbol, detail=detail),
+                DocEvidence(path=path, line=line, symbol=symbol, detail=detail),
                 version=version,
             )
 
@@ -170,6 +182,10 @@ class TechnologyDetector:
                 text = ctx.read_text(fpath)
                 if text:
                     self._parse_package_json(text, rel, record_package)
+            elif fname == "composer.json":
+                text = ctx.read_text(fpath)
+                if text:
+                    self._parse_composer(text, rel, record_package)
             elif fname == "pom.xml":
                 text = ctx.read_text(fpath)
                 if text:
@@ -219,7 +235,7 @@ class TechnologyDetector:
                         record(spec, "high", rel, symbol=f"{res_type}.{res_name}", detail="terraform")
 
         # 6. URI prefixes & code imports across text/code/config files
-        code_suffixes = {".py", ".js", ".ts", ".jsx", ".tsx", ".java", ".go", ".sql", ".yml", ".yaml", ".json", ".toml", ".ini", ".cfg", ".conf", ".sh"}
+        code_suffixes = {".py", ".js", ".ts", ".jsx", ".tsx", ".java", ".go", ".php", ".sql", ".yml", ".yaml", ".json", ".toml", ".ini", ".cfg", ".conf", ".sh"}
         for fpath in ctx.files:
             if fpath.suffix.lower() not in code_suffixes and not fpath.name.lower().startswith(".env"):
                 continue
@@ -233,6 +249,19 @@ class TechnologyDetector:
                 if prefix in lowered:
                     record(spec, "medium", rel, symbol=prefix, detail="URI reference")
 
+            if code_index and fpath.suffix.lower() in _CODE_PATTERN_SUFFIXES:
+                for regex, spec in code_index:
+                    cm = regex.search(text)
+                    if cm:
+                        record(
+                            spec,
+                            "medium",
+                            rel,
+                            symbol=cm.group(0).strip()[:60],
+                            detail="code pattern",
+                            line=text.count("\n", 0, cm.start()) + 1,
+                        )
+
             if fpath.suffix.lower() == ".py":
                 for m in _PY_IMPORT_RE.finditer(text):
                     mod = (m.group(1) or m.group(2) or "").lower()
@@ -245,6 +274,12 @@ class TechnologyDetector:
                     for imp, spec in import_index:
                         if mod == imp or mod.startswith(f"{imp}/"):
                             record(spec, "medium", rel, symbol=mod, detail="js/ts import")
+            elif fpath.suffix.lower() == ".php":
+                for m in _PHP_USE_RE.finditer(text):
+                    mod = m.group(1).lower()
+                    for imp, spec in import_index:
+                        if mod == imp or mod.startswith(f"{imp}\\"):
+                            record(spec, "medium", rel, symbol=m.group(1), detail="php use")
 
         entries = sorted(
             (acc.to_entry() for acc in accs.values()),
@@ -311,6 +346,21 @@ class TechnologyDetector:
                 for name, ver in deps.items():
                     ver_str = str(ver).lstrip("^~") if ver else None
                     record_pkg(str(name), ver_str, rel, f"package.json ({section})")
+
+    @staticmethod
+    def _parse_composer(text: str, rel: str, record_pkg: Any) -> None:
+        try:
+            data = json.loads(text)
+        except Exception:
+            return
+        if not isinstance(data, dict):
+            return
+        for section in ("require", "require-dev"):
+            deps = data.get(section)
+            if isinstance(deps, dict):
+                for name, ver in deps.items():
+                    ver_str = str(ver).lstrip("^~") if ver else None
+                    record_pkg(str(name), ver_str, rel, f"composer.json ({section})")
 
     @staticmethod
     def _parse_pom(text: str, rel: str, record_pkg: Any) -> None:
