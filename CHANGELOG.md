@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased (0.3.1)
+## 0.4.0 — 2026-12-19
 
-### prism/core: PR branch safety, env keys & 0.3.1 packaging
+Packages: `irides-core` 0.4.0, `irides-cli` 0.4.0, `irides-prism` 0.4.0, `irides-enrichment` 0.4.0 (inter-package pins are `>=0.4.0`).
+
+### prism/core: PR branch safety, env keys & 0.4.0 packaging
 
 - `irides-prism --open-pr`: `validate_pr_branch` now rejects protected branch names (`main`, `master`, `develop`,
   `trunk`, `production`, `prod`, `HEAD`), branches equal to the resolved base branch, and malformed/flag-like ref
@@ -11,8 +13,8 @@
   instead of unconditional `git push -f`.
 - Registered `IRIDES_ENRICH_BATCH_CHARS`, `IRIDES_ENRICH_BATCH_TABLES`, and `IRIDES_ENRICH_MAX_BATCHES` in
   `irides_core.config.SUPPORTED_ENV_KEYS`.
-- Bumped `irides-core`, `irides-cli`, `irides-prism`, and `irides-enrichment` to `0.3.1` with inter-package pins
-  tightened to `>=0.3.1`.
+- Bumped `irides-core`, `irides-cli`, `irides-prism`, and `irides-enrichment` to `0.4.0` with inter-package pins
+  tightened to `>=0.4.0`.
 - Tests requiring optional extras (`google-re2`, `redis`) now skip cleanly when those extras are not installed.
 
 ### core/enrichment/services: internal modularization & canonical imports
@@ -152,7 +154,7 @@
 
 - `DoubtKind` gains `php_no_connection` and `orm_no_tables`. **Breaking for mixed versions**: older `irides-core`
   versions reject these kinds in validation. Release `irides-core` and `irides-prism` together and raise the
-  `irides-core` pin of `irides-prism` at release time (currently `>=0.3.0`).
+  `irides-core` pin of `irides-prism` at release time (raised to `>=0.4.0` in 0.4.0).
 
 ### prism: override file hardening
 

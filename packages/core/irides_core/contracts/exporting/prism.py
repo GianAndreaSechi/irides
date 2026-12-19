@@ -490,7 +490,7 @@ def render_prism_okf(record: Dict[str, Any]) -> str:
         frontmatter["tags"] = record["tags"]
     frontmatter["managed_by"] = record.get("managed_by", "irides")
 
-    generated_meta: Dict[str, Any] = {"by": "irides-prism/0.3.1"}
+    generated_meta: Dict[str, Any] = {"by": "irides-prism/0.4.0"}
     if record.get("updated_at"):
         generated_meta["at"] = record["updated_at"]
     frontmatter["generated"] = generated_meta

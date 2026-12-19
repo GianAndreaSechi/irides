@@ -275,7 +275,7 @@ def build_standalone_parser() -> argparse.ArgumentParser:
         prog="irides-prism",
         description="Scan local folders or Git repositories to generate database.md and technology.md.",
     )
-    parser.add_argument("--version", action="version", version="irides-prism 0.3.1")
+    parser.add_argument("--version", action="version", version="irides-prism 0.4.0")
     parser.add_argument(
         "-e", "--env-file", dest="env_file", help="Path to .env file to load variables from"
     )

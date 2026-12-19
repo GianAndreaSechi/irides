@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "irides-enrichment"
-version = "0.3.1"
+version = "0.4.0"
 description = "Metadata and Markdown/OKF enrichment package for Irides: base preformatters, PK/FK wikilinks, database.md catalog linking, and optional AI inference."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -25,7 +25,7 @@ classifiers = [
     "Topic :: Software Development :: Documentation",
 ]
 dependencies = [
-    "irides-core>=0.3.1",
+    "irides-core>=0.4.0",
     "PyYAML>=6.0",
 ]
 

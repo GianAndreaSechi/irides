@@ -51,7 +51,7 @@ ensure_dotenv_loaded()
 app = FastAPI(
     title="Irides API",
     description="API for connecting to various databases, performing introspection, and running repository discovery.",
-    version="0.3.1",
+    version="0.4.0",
 )
 app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
 
