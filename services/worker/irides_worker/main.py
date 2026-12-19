@@ -13,15 +13,15 @@ import os
 import json
 import signal
 import socket
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from loguru import logger
 
-from core.db_connector.cache_manager import CacheManager
-from core.db_connector.config_service import ConfigService
-from core.db_connector.configurations import ensure_dotenv_loaded
-from core.db_connector.job_store import JobStore
-from core.db_connector.manager import ConnectorManager
-from core.db_connector.exporting import ExportOptions
+from irides_core.config.cache_manager import CacheManager
+from irides_core.config.config_service import ConfigService
+from irides_core.config.configurations import ensure_dotenv_loaded
+from irides_core.jobs.job_store import JobStore
+from irides_core.db.manager import ConnectorManager
+from irides_core.contracts.exporting import ExportOptions
 from worker.irides_worker.services.scan_executor_service import ScanExecutorService
 
 ensure_dotenv_loaded()
@@ -33,16 +33,20 @@ ensure_dotenv_loaded()
 
 @dataclass
 class WorkerSettings:
-    redis_host: str = os.getenv("REDIS_HOST", "localhost")
-    redis_port: int = int(os.getenv("REDIS_PORT", 6379))
-    redis_db: int = int(os.getenv("REDIS_DB", 0))
-    redis_ttl: int = int(os.getenv("REDIS_TTL_SECONDS", 86400))
-    cache_prefix: str = os.getenv("CACHE_KEY_PREFIX", "irides")
-    redis_socket_connect_timeout: float = float(os.getenv("REDIS_SOCKET_CONNECT_TIMEOUT_SECONDS", 2))
-    redis_cache_socket_timeout: float = float(os.getenv("REDIS_CACHE_SOCKET_TIMEOUT_SECONDS", 2))
+    redis_host: str = field(default_factory=lambda: os.getenv("REDIS_HOST", "localhost"))
+    redis_port: int = field(default_factory=lambda: int(os.getenv("REDIS_PORT", 6379)))
+    redis_db: int = field(default_factory=lambda: int(os.getenv("REDIS_DB", 0)))
+    redis_ttl: int = field(default_factory=lambda: int(os.getenv("REDIS_TTL_SECONDS", 86400)))
+    cache_prefix: str = field(default_factory=lambda: os.getenv("CACHE_KEY_PREFIX", "irides"))
+    redis_socket_connect_timeout: float = field(
+        default_factory=lambda: float(os.getenv("REDIS_SOCKET_CONNECT_TIMEOUT_SECONDS", 2))
+    )
+    redis_cache_socket_timeout: float = field(
+        default_factory=lambda: float(os.getenv("REDIS_CACHE_SOCKET_TIMEOUT_SECONDS", 2))
+    )
     # How long to block waiting for new stream messages (ms)
-    stream_block_ms: int = int(os.getenv("WORKER_STREAM_BLOCK_MS", 5000))
-    consumer_name: str = f"{socket.gethostname()}-{os.getpid()}"
+    stream_block_ms: int = field(default_factory=lambda: int(os.getenv("WORKER_STREAM_BLOCK_MS", 5000)))
+    consumer_name: str = field(default_factory=lambda: f"{socket.gethostname()}-{os.getpid()}")
 
 
 # ---------------------------------------------------------------------------

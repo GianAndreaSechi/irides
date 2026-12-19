@@ -7,9 +7,11 @@ from typing import List, Optional
 
 from loguru import logger
 
-from core.db_connector.enrichment_job_store import EnrichmentJobStore
-from core.db_connector.models.enrichment_job import EnrichmentJobScope
-from core.db_connector.plugins import load_plugin
+from irides_core import EnrichmentAgentOptionsMixin
+from irides_core.jobs.limits import apply_remote_limits
+from irides_core.jobs.enrichment_job_store import EnrichmentJobStore
+from irides_core.jobs.models.enrichment_job import EnrichmentJobScope
+from irides_core.contracts.plugins import load_plugin
 from irides_enrichment import EnrichmentOptions, run_enrichment
 
 
@@ -55,7 +57,12 @@ class EnrichmentExecutorService:
             message_id=message_id,
         )
         try:
+            # agentic-mode controls map 1:1 from the scope onto the options (shared EnrichmentAgentOptionsMixin fields)
+            agent_opts, job_warnings = apply_remote_limits(
+                {name: getattr(scope, name) for name in EnrichmentAgentOptionsMixin.model_fields}
+            )
             opts = EnrichmentOptions(
+                **agent_opts,
                 paths=scope.paths,
                 metadata_dir=scope.metadata_dir or self.default_metadata_dir,
                 export_dir=scope.export_dir or self.default_export_dir,
@@ -64,14 +71,20 @@ class EnrichmentExecutorService:
                 include_database=scope.include_database,
                 include_prism_docs=scope.include_prism_docs,
                 use_ai=scope.use_ai,
-                ai_model=scope.ai_model,
+                ai_model=apply_remote_limits({"ai_model": scope.ai_model})[0]["ai_model"],
                 dry_run=scope.dry_run,
                 export_markdown=scope.export_markdown,
                 export_okf=scope.export_okf,
                 preformat=scope.preformat,
             )
             report = _execute_enrichment_plugin(opts)
-            self.job_store.append_result(job_id, report.model_dump(mode="json"))
+            payload = report.model_dump(mode="json")
+            if job_warnings or scope.ai_model:
+                payload["job_warnings"] = [
+                    *job_warnings,
+                    *apply_remote_limits({"ai_model": scope.ai_model})[1],
+                ]
+            self.job_store.append_result(job_id, payload)
             result.count = len(report.targets)
             result.errors.extend(report.errors)
             if not report.ok and not report.errors:

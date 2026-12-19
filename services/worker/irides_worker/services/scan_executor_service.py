@@ -4,12 +4,12 @@ import time
 from typing import Optional
 from loguru import logger
 
-from core.db_connector.ai_service import AIDocumentationService
-from core.db_connector.catalog import Catalog, build_schema_description
-from core.db_connector.config_service import ConfigService
-from core.db_connector.exporting import ExportOptions
-from core.db_connector.job_store import JobStore
-from core.db_connector.storage import get_metadata_store
+from irides_core.ai.ai_service import AIDocumentationService
+from irides_core.db.catalog import Catalog, build_schema_description
+from irides_core.config.config_service import ConfigService
+from irides_core.contracts.exporting import ExportOptions
+from irides_core.jobs.job_store import JobStore
+from irides_core.config.storage import get_metadata_store
 
 
 @dataclass
