@@ -2,8 +2,8 @@
 
 from typing import Any, Dict, Optional
 
-from core.db_connector.exporting import ExportOptions
-from core.db_connector.storage import BaseMetadataStore, get_metadata_store
+from irides_core.contracts.exporting import ExportOptions
+from irides_core.config.storage import BaseMetadataStore, get_metadata_store
 
 from irides_cli.dto.requests import MetadataUpdateRequest, PageRequest
 

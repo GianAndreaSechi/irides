@@ -3,12 +3,14 @@
 import os
 from typing import Any, Dict, List
 
-from core.db_connector.cache_manager import CacheManager, NullCacheManager
-from core.db_connector.catalog import Catalog
-from core.db_connector.config_service import ConfigService
-from core.db_connector.exporting import ExportFormat, ExportOptions
-from core.db_connector.manager import ConnectorManager
+from irides_core.config.cache_manager import CacheManager, NullCacheManager
+from irides_core.db.catalog import Catalog
+from irides_core.config.config_service import ConfigService
+from irides_core.contracts.exporting import ExportFormat, ExportOptions
+from irides_core.db.manager import ConnectorManager
 
+from irides_cli.dto.reports import AIReport
+from irides_cli.dto.results import DescribeResult
 from irides_cli.dto.requests import DescribeRequest, ScopeRequest, TablesRequest
 
 
@@ -67,7 +69,7 @@ class IntrospectionService:
             no_cache=request.no_cache,
         )
 
-    def describe(self, request: DescribeRequest) -> List[Any]:
+    def describe(self, request: DescribeRequest) -> DescribeResult:
         formats = []
         if request.export_markdown:
             formats.append(ExportFormat.MARKDOWN)
@@ -84,6 +86,15 @@ class IntrospectionService:
             save_metadata=request.save_metadata,
             only_if_changed=request.only_if_changed,
             export_options=export_options,
-            fail_fast=True,
+            fail_fast=not request.continue_on_error,
         )
-        return [item.description for item in outcomes if item.description is not None]
+        ai_report = (
+            AIReport.from_outcomes(outcomes, fail_on_ai_error=request.fail_on_ai_error)
+            if request.generate_ai_docs
+            else None
+        )
+        return DescribeResult(
+            tables=[item.description for item in outcomes if item.description is not None],
+            ai_report=ai_report,
+            errors=[item.error for item in outcomes if item.error],
+        )
