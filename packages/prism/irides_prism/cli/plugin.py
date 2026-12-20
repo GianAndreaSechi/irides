@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import argparse
-from typing import Any
-
-from irides_cli.plugins import CLIPlugin
+from typing import TYPE_CHECKING, Any
 
 from .standalone import add_prism_arguments, options_from_args
 from ..pipeline.runner import run_prism
+
+if TYPE_CHECKING:
+    from irides_cli.plugins import CLIPlugin
 
 
 def _handle_prism(args: argparse.Namespace) -> Any:
@@ -17,6 +18,8 @@ def _handle_prism(args: argparse.Namespace) -> Any:
 
 def register_cli(subparsers: argparse._SubParsersAction) -> CLIPlugin:
     """Register the `prism` subcommand on `irides` CLI."""
+    from irides_cli.plugins import CLIPlugin
+
     cmd = subparsers.add_parser(
         "prism",
         help="Scan local folders or Git repos to generate database.md and technology.md",
