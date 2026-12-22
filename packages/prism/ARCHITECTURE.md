@@ -42,10 +42,16 @@ irides_prism/
 │       ├── sql.py       # SQL strings: placeholder masking, embedded SQL, tables, system catalogs, doc-example filter
 │       ├── athena.py    # Athena workgroups/databases/regions/outputs
 │       ├── infra.py     # irides.yaml, docker-compose, Terraform, URIs, .env templates, PHP/Doctrine DBAL config
-│       ├── orm.py       # SQLAlchemy/Django/Alembic/DynamoDB/Mongo/TypeORM/JPA/Prisma/Doctrine (PHP)
+│       ├── orm/         # ORM / client-library table scanners, one module per language (public imports unchanged)
+│       │   ├── __init__.py  # re-exports scan_python_code, scan_js_ts_code, scan_java_code, scan_php_code, scan_prisma
+│       │   ├── python.py    # SQLAlchemy, Django, Alembic, DynamoDB, MongoDB
+│       │   ├── js.py        # TypeORM, Sequelize, Objection, Knex, Drizzle, Mongoose (+ comment masker, shared helpers)
+│       │   ├── php.py       # Doctrine, Laravel/Eloquent, PHP query builder, DQL filter
+│       │   ├── java.py      # JPA
+│       │   └── prisma.py    # schema.prisma
 │       ├── doubts.py    # doubts report builder
 │       ├── buckets.py   # mutable instance/table accumulators (confidence, fixtures, dependency)
-│       ├── paths.py     # path classification (fixtures, manifests) + line helpers
+│       ├── paths.py     # path classification (fixtures, manifests), JS_TS_SUFFIXES, line helpers (LineIndex)
 │       └── catalog.yaml # technology rules (line 1 carries the ignore-file marker)
 │
 ├── llm/                 # everything that talks to the model
@@ -73,7 +79,7 @@ irides_prism/
 │   └── pr_provider.py
 │
 └── cli/                 # entry points
-    ├── plugin.py        # `irides prism` (irides.cli_plugins)
+    ├── plugin.py        # `irides prism` (irides.cli_plugins); imports irides_cli only inside register_cli
     └── standalone.py    # `irides-prism` binary + shared argparse builder
 ```
 
@@ -108,7 +114,8 @@ Invariants worth knowing:
 
 | Task | Where |
 |---|---|
-| New database pattern (SQL/ORM/infra/Athena) | the matching module in `scan/detectors/` |
+| New database pattern (SQL/infra/Athena) | the matching module in `scan/detectors/` |
+| New ORM pattern | `scan/detectors/orm/<lang>.py` (see [How to add an ORM pattern](#how-to-add-an-orm-pattern)) |
 | New technology rule | `scan/detectors/catalog.yaml` |
 | New document field | `irides_core.contracts.discovery_models` + `irides_core.contracts.exporting.prism` |
 | New AI output field | `llm/schema.py` (prompt hints and agent JSON-schema are derived from it) |
@@ -116,6 +123,29 @@ Invariants worth knowing:
 | New override section | `override/schema.py` + `override/apply.py` |
 | New output format | `irides_core.contracts.exporting/` (+ `render/` for prism documents) |
 | New CLI flag | `cli/standalone.py` (shared builder) and `ai_settings.py` if it is an AI/agent limit |
+
+## How to add an ORM pattern
+
+1. **Write the scanner section** in `scan/detectors/orm/<lang>.py` (python, js, php, java, prisma).
+   - Use the section template: a `# ── <ORM> ──` header, two comment lines `# Supported: ...` / `# Not supported: ...`,
+     the regexes right above, then `_scan_<orm>(text, rel, add_table, ...)`.
+   - Regexes must be bounded (see `safe_regex.py`; left-anchor identifiers with `(?<![\w$])` in JS).
+   - Gate on a signal (an import or a decorator/class) so common words (`join`, `from`) do not become tables.
+   - Parse names with `split_qualified_table` and validate with `is_valid_table_name` (`scan/detectors/sql.py`).
+   - Report line numbers through `LineIndex` (`paths.py`); in JS use `_js_add`. JS scanners read comment-masked text.
+   - Never capture credentials (user/password) in evidence.
+   - **New language**: create a new module with `# irides-prism: ignore-file` on line 1, re-export its
+     `scan_<lang>_code` in `orm/__init__.py` and dispatch on the file suffix in `database.py` step 6.
+2. **Register it** in the language's scanner tuple: `_JS_SCANNERS`, `_PY_SCANNERS` or `_JAVA_SCANNERS`. PHP has no tuple:
+   `scan_php_code` chains Laravel and the generic query builder explicitly (the `seen_qb` hand-off).
+3. **Catalog**: add an entry to `scan/detectors/catalog.yaml` (`packages`, `imports`, and `js_imports` for imports that
+   only count in JS/TS files). Add it to `_TECH_TO_DB_TYPE` in `database.py` only if the package implies a single
+   database engine.
+4. **Doubts**: for JS ORMs add the technology id to `JS_ORM_TECH_IDS` (and its label to `_JS_ORM_LABELS`) in
+   `scan/detectors/doubts.py` so `orm_no_tables` fires when no table is found. Prisma is excluded on purpose.
+5. **Tests**: one section per ORM in `tests/prism/test_<lang>_orm.py` (explicit and derived names, schema, negatives,
+   pathological-input timing) and doubts in `test_<lang>_doubts.py`. The golden baselines in
+   `tests/prism/test_js_detection.py` must not change unintentionally.
 
 ## Tests and self-scanning
 
