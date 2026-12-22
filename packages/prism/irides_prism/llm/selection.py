@@ -11,18 +11,18 @@ from irides_core import DatabaseOverviewDoc
 
 from ..ai_settings import AiSettings
 from ..scan.context import ScanContext
-from ..scan.detectors.paths import is_fixture_path
+from ..scan.detectors.paths import JS_TS_SUFFIXES, is_fixture_path
 from ..security import redact_secrets
 
 _ALLOWED_SUFFIXES = frozenset(
-    {".py", ".js", ".ts", ".jsx", ".tsx", ".java", ".go", ".php", ".sql", ".yml", ".yaml", ".json", ".toml", ".tf",
-     ".prisma", ".ini", ".cfg", ".properties"}
+    {".py", ".java", ".go", ".php", ".sql", ".yml", ".yaml", ".json", ".toml", ".tf",
+     ".prisma", ".ini", ".cfg", ".properties"} | JS_TS_SUFFIXES
 )
 
 # DB libraries / clients (imports and constructors)
 _DB_LIB_RE = re.compile(
     r"(?i)\b(?:sqlalchemy|psycopg2?|asyncpg|pymysql|mysql\.connector|mysqlclient|pymongo|motor|redis|sqlite3|duckdb|"
-    r"snowflake|databricks|prisma|typeorm|knex|sequelize|mongoose|jdbc|hibernate|jooq|pyathena|awswrangler|"
+    r"snowflake|databricks|prisma|typeorm|knex|sequelize|objection|drizzle|mongoose|jdbc|hibernate|jooq|pyathena|awswrangler|"
     r"boto3|aiobotocore|dynamodb|glue|redshift[-_ ]?data|athena|athenaclient|clickhouse|bigquery|trino|cassandra|pg|mysql2|"
     r"doctrine|pdo_mysql|pdo_pgsql|mysqli|aws-sdk-php)\b"
 )

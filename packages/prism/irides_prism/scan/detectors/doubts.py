@@ -11,6 +11,10 @@ from ...security import redact_secrets
 from .paths import truncate_words
 
 
+JS_ORM_TECH_IDS = frozenset({"typeorm", "sequelize", "objection", "knex", "drizzle-orm", "mongoose"})  # not prisma: schema.prisma always yields tables
+_JS_ORM_LABELS = {"typeorm": "TypeORM", "sequelize": "Sequelize", "objection": "Objection", "knex": "Knex", "drizzle-orm": "Drizzle", "mongoose": "Mongoose"}
+
+
 def build_doubts(
     instances: List[DatabaseInstanceEntry],
     tables: List[DatabaseTableEntry],
@@ -21,6 +25,8 @@ def build_doubts(
     system_access: Optional[List[Tuple[str, int]]] = None,
     php_project: Optional[DocEvidence] = None,
     php_orm_techs: Optional[Dict[str, Optional[DocEvidence]]] = None,
+    js_project: Optional[DocEvidence] = None,
+    js_orm_techs: Optional[Dict[str, Optional[DocEvidence]]] = None,
 ) -> List[DoubtEntry]:
     doubts: List[DoubtEntry] = []
     if php_project is not None and not instances:
@@ -43,6 +49,18 @@ def build_doubts(
                     "or XML/YAML mappings, are not parsed)."
                 ),
                 evidence=[php_orm_techs[n] for n in names if php_orm_techs[n] is not None][:3],
+            )
+        )
+    if js_project is not None and js_orm_techs and not tables:
+        # Separate from the PHP doubt (a polyglot project gets one `orm_no_tables` per ecosystem; both are pruned together by AI).
+        names = sorted(js_orm_techs)
+        label = "/".join(_JS_ORM_LABELS.get(n, n) for n in names)
+        doubts.append(
+            DoubtEntry(
+                kind="orm_no_tables",
+                subject=", ".join(names),
+                reason=f"{label} detected but no table found statically (dynamic table names, or patterns not supported).",
+                evidence=[js_orm_techs[n] for n in names if js_orm_techs[n] is not None][:3],
             )
         )
     for inst in instances:

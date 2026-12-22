@@ -116,6 +116,18 @@ class TableBucket:
             self._seen.add(key)
             self.evidence.append(evidence)
 
+    def merge(self, other: "TableBucket") -> None:
+        """Absorb ``other`` (same table/schema/instance): usage union, max confidence, ordered de-duplicated evidence."""
+        self.usage |= other.usage
+        self.non_fixture_evidence = self.non_fixture_evidence or other.non_fixture_evidence
+        if CONFIDENCE_RANK[other.confidence] > CONFIDENCE_RANK[self.confidence]:
+            self.confidence = other.confidence
+        for ev in other.evidence:
+            key = (ev.path, ev.symbol, ev.detail)
+            if key not in self._seen and len(self.evidence) < 8:
+                self._seen.add(key)
+                self.evidence.append(ev)
+
     def to_entry(self) -> DatabaseTableEntry:
         ordered_usage: List[TableUsageType] = [
             u for u in ("read", "write", "ddl", "unknown") if u in self.usage
