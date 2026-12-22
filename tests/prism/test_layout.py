@@ -254,3 +254,21 @@ def test_resolve_with_diagnostics_rejects_max_depth_zero(tmp_path):
 
     with pytest.raises(ValueError):
         ProjectLayoutResolver().resolve_with_diagnostics(tmp_path, mode="monorepo", max_depth=0)
+
+
+def test_subfolder_with_only_mjs_worker_is_not_a_subproject(tmp_path):
+    """Preserved behaviour: layout.py ``CODE_FILE_EXTENSIONS`` is intentionally unchanged (by user decision),
+    so a folder holding only ``worker.mjs`` (no manifest) is not discovered as a subproject, while sibling
+    folders with a marker are. The ``.mjs/.cjs/.mts/.cts`` suffixes only matter for file scanning, not discovery."""
+    from irides_prism.scan.layout import CODE_FILE_EXTENSIONS, _discover_subprojects, _looks_like_code
+
+    _touch(tmp_path / "api" / "package.json", "{}")
+    _touch(tmp_path / "jobs" / "worker.mjs", "export {};\n")
+
+    assert not {".mjs", ".cjs", ".mts", ".cts"} & CODE_FILE_EXTENSIONS
+    assert not _looks_like_code(tmp_path / "jobs")
+    found, skipped = _discover_subprojects(tmp_path, [], max_depth=3)
+    assert found == [tmp_path.resolve() / "api"]
+    assert skipped == []
+    targets = ProjectLayoutResolver().resolve(tmp_path, mode="monorepo")
+    assert [t.relative_path for t in targets] == ["api"]
