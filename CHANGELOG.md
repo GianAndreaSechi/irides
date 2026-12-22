@@ -1,5 +1,84 @@
 # Changelog
 
+## 0.4.1 — 2026-12-22
+
+Packages: `irides-prism` 0.4.1 (`irides-core`, `irides-cli`, and `irides-enrichment` remain at 0.4.0).
+
+### Security (prism)
+
+- Fixed: Prisma and JPA scanners were quadratic on hostile files (repeated `model a {` / `@Table(` without a closing token: 512KB took minutes). `model` blocks and `@Table(name=...)` are now matched with bounded regexes (model body max 20000 chars, `@Table` arguments max 500 chars; `datamodel`-like words no longer start a Prisma model, `catalogname=` no longer counts as `name=`).
+- Fixed: JS/TS identifier regexes (Mongoose, Knex, Drizzle, Sequelize receivers) are left-anchored (`(?<![\w$])`), removing a slow path on dense identifier input.
+- Fixed: JS/TS import detection in the technology scan captures at most 200 non-whitespace characters per specifier; evidence `symbol` of Python/JS/PHP imports is redacted and capped at 120 characters.
+
+### prism: JS/TS detection (#44, in progress)
+
+- Added: `.mjs`, `.cjs`, `.mts` and `.cts` files are scanned like `.js`/`.ts` (database detection, Athena, AI file selection).
+- Added: TypeORM — `@Entity` with the `schema` option, table names derived from the class name (`UserProfile` →
+  `user_profile`, only when the class directly follows the decorator) and `new EntitySchema({...})`. `@Entity(...)`
+  arguments are read quote- and paren-aware (`@Entity({ comment: "a)b", name: "orders" })`).
+- Added: Sequelize — `.define()`, `Model.init()` (table name from `tableName`, `modelName` or the class name; `underscored`
+  and `freezeTableName` honoured; Sequelize-like pluralisation, e.g. `Address` → `Addresses`, `Person` → `People`,
+  already-plural names unchanged), the `@Table` decorator (needs a sequelize / sequelize-typescript import) and
+  `queryInterface.createTable|dropTable|renameTable` migrations.
+- Added: Objection — `static tableName = "..."` and `static get tableName()`, only in files that import `objection` or
+  whose class extends a `*Model`; names containing `-` are ignored.
+- Added: Knex — `knex("t")` (also receivers assigned from `knex(` / `require("knex")(`), `.from|into|table|join|leftJoin|
+  rightJoin|innerJoin|fullOuterJoin("t")` clauses, `.withSchema("s")` and `knex.schema.createTable|createTableIfNotExists|
+  dropTable|dropTableIfExists|renameTable|alterTable|table` migrations; only in files that mention knex (`Array.join`,
+  `Array.from`, `Buffer.from` and RxJS `.from()` are not tables).
+- Added: Drizzle — `pgTable` / `mysqlTable` / `sqliteTable` (database type set accordingly) and `pgSchema("s")` /
+  `mysqlSchema("s")` `.table("t")` with the schema name.
+- Added: Mongoose — `model("Name", schema, "coll")`, `new Schema({...}, { collection })`, NestJS `@Schema({ collection })`
+  (high, database type `mongodb`) and `model("Name", schema)` with Mongoose's default collection name (medium); only in
+  files that mention mongoose.
+- Fixed: Sequelize `@Table(...)` arguments are read quote- and paren-aware; Objection no longer treats a plain class after
+  a `*Model` class as a model, and its `*Model` heuristic is skipped in Sequelize files; the TypeORM class-binding budget
+  scales with file size (large generated entity files are bound completely); more irregular plurals (`datum`, `matrix`,
+  `index`, `vertex`, `tomato`, `potato`, `hero`, `leaf`, `knife`, `life`, `wife`, `half`).
+- Fixed: a table found with an explicit database type (Drizzle `pgTable`, Mongoose) and again without one (embedded SQL,
+  Knex) is reported once after the default database type is inferred (evidence, usage and confidence are merged); two
+  different explicit types (e.g. postgres and mysql) still give two rows.
+- Fixed: commented-out ORM code (`// pgTable('x')`, `/* knex('x') */`, JSDoc examples) no longer yields phantom tables.
+  JS/TS comments are masked (string-, template- and regex-aware, offsets and line numbers unchanged) for all ORM
+  scanners; embedded SQL detection still reads the raw text.
+- Changed: a commented-out TypeORM `@Entity(...)` no longer yields a table (behaviour change vs 0.4.0).
+- Fixed: Mongoose `model("User", new Schema({...}, { collection: "custom_users" }))` reports only `custom_users`
+  (no derived `users`); an inline schema without a `collection` option still uses the default name.
+- Fixed: Knex clauses are not read on `path`, `posix`, `win32`, `url`, `_`, `lodash`, `Array`, `Buffer`, `Observable`,
+  `Promise`, `Object` and `String` receivers (`path.join("users", "avatar")` is not a table).
+- Fixed: Mongoose default collection names follow `mongoose-legacy-pluralize` (lower-cased name, exact-match uncountables,
+  first matching rule): `Person` → `people`, `Human` → `humans`, `Status` → `status`, `UserInfo` → `userinfos`,
+  `Datum` → `data`. Sequelize pluralisation is unchanged.
+- Added: technology catalog entries `typeorm`, `sequelize`, `objection`, `knex`, `drizzle-orm`, `mongoose` and `nestjs`
+  (framework entries, no database-type mapping; `mongoose` still maps to `mongodb` as before). New catalog key
+  `js_imports` matches JS/TS imports only, so `require('pg')`, `mysql2`, `mongodb`, `ioredis`/`redis` and
+  `better-sqlite3`/`sqlite3` are detected through imports without changing Python/PHP results (Python `import sqlite3`
+  is stdlib and `import redis` is not a JS signal). Golden baseline change: the JS golden project now also lists the
+  `mongoose` technology.
+- Added: `orm_no_tables` doubt for JS/TS projects (package.json or JS/TS sources) with a detected TypeORM, Sequelize,
+  Objection, Knex, Drizzle or Mongoose and no table found (not Prisma: `schema.prisma` always yields tables). Subject =
+  sorted technology ids, up to 3 evidence items. A PHP + JS project gets one doubt per ecosystem; AI refinement prunes
+  them as before (kind-based). No `js_no_connection` doubt. `objection` and `drizzle` were added to the AI file-selection
+  library hints.
+- Tests: acceptance test for the issue #44 synthetic project (11 tables with expected database type, schema and usage;
+  `typeorm`, `sequelize`, `knex`, `drizzle-orm`, `prisma`, `postgresql`, `mongodb` technologies), `test_js_doubts.py`,
+  and a check that copies under `tests/` / `examples/` stay low-confidence `from_fixtures` tables.
+- Internal: `LineIndex` is built once per PHP file; the Java JPA scan is a scanner function like the other languages.
+- Changed: `*.test.*` / `*.spec.*` JS/TS module files (`.mjs/.cjs/.mts/.cts` included) are treated as fixtures
+  (lower confidence, `from_fixtures`).
+- Changed: TypeORM evidence in `database.md` now includes the source line (`path:line (@Entity)`).
+- Internal: `scan/detectors/orm.py` is split into the `scan/detectors/orm/` package (`python`, `js`, `php`, `java`,
+  `prisma`); public imports (`irides_prism.scan.detectors.orm`) are unchanged. `LineIndex` (lazy line lookup) moved to
+  `scan/detectors/paths.py`.
+
+### prism: standalone binary
+
+- Fixed: the `irides-prism` standalone binary no longer requires `irides-cli`. The `irides_cli` import in
+  `irides_prism.cli.plugin` is deferred to `register_cli`, so `irides-prism --help` and scans work with only
+  `irides-core` + `irides-prism` installed (fixes #45, PR #46).
+- CI: new step installs only the built core + prism wheels in a separate virtualenv, asserts `irides_cli` is not
+  importable, and runs `irides-prism --help` and a fixture scan. Tests cover `--help` and a scan with `irides_cli` blocked.
+
 ## 0.4.0 — 2026-12-19
 
 Packages: `irides-core` 0.4.0, `irides-cli` 0.4.0, `irides-prism` 0.4.0, `irides-enrichment` 0.4.0 (inter-package pins are `>=0.4.0`).
