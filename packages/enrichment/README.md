@@ -16,7 +16,7 @@ Satellite package for **Irides** that enriches database table metadata (`databas
 ## Installation
 
 ```bash
-pip install "irides-enrichment>=0.3.0"
+pip install "irides-enrichment>=0.4.0"
 # Opt-in agentic mode (--agentic): google-re2 + litellm
 pip install "irides-enrichment[agent]"
 # Or via the unified CLI: pip install "irides-cli[all]" / "irides-cli[agent]"

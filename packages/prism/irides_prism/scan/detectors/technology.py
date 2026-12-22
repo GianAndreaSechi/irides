@@ -15,6 +15,8 @@ import yaml
 from irides_core import ConfidenceLevel, DocEvidence, TechnologyEntry, TechnologyOverviewDoc
 
 from ..context import ScanContext
+from ...security import redact_secrets
+from .paths import JS_TS_SUFFIXES
 
 _CATALOG_PATH = Path(__file__).with_name("catalog.yaml")
 
@@ -23,13 +25,23 @@ _TOML_DEP_RE = re.compile(r"^\s*([A-Za-z0-9_.\-\[\]]+)\s*(?:[<>=!~^]+\s*([^\s,;]
 _GRADLE_DEP_RE = re.compile(r"""['"]([A-Za-z0-9_.\-]+):([A-Za-z0-9_.\-]+)(?::([^'"]+))?['"]""")
 _TF_RESOURCE_RE = re.compile(r'resource\s+"([A-Za-z0-9_]+)"\s+"([A-Za-z0-9_\-]+)"')
 _PY_IMPORT_RE = re.compile(r"^\s*(?:from\s+([A-Za-z0-9_.]+)\s+import|import\s+([A-Za-z0-9_.]+))", re.MULTILINE)
-_JS_IMPORT_RE = re.compile(r"""(?:from\s+['"]([^'"]+)['"]|require\(\s*['"]([^'"]+)['"]\s*\))""")
+_JS_IMPORT_RE = re.compile(r"""(?:from\s+['"]([^'"\s]{1,200})['"]|require\(\s*['"]([^'"\s]{1,200})['"]\s*\))""")
+_SYMBOL_MAX = 120
 _PHP_USE_RE = re.compile(r"(?m)^\s*use\s+([A-Za-z0-9_\\]+)")
+
+
+def _import_symbol(value: str) -> str:
+    """Evidence symbol for an import: secrets redacted, capped at ``_SYMBOL_MAX`` chars."""
+    return redact_secrets(value[:2000])[:_SYMBOL_MAX]
+
 
 _CONFIDENCE_RANK = {"low": 1, "medium": 2, "high": 3}
 
 
-_CODE_PATTERN_SUFFIXES = frozenset({".py", ".js", ".ts", ".jsx", ".tsx", ".java", ".go"})
+_CODE_SCAN_SUFFIXES = frozenset(
+    {".py", ".java", ".go", ".php", ".sql", ".yml", ".yaml", ".json", ".toml", ".ini", ".cfg", ".conf", ".sh"} | JS_TS_SUFFIXES
+)
+_CODE_PATTERN_SUFFIXES = frozenset({".py", ".java", ".go"} | JS_TS_SUFFIXES)
 
 
 def _norm_pkg(name: str) -> str:
@@ -105,6 +117,7 @@ class TechnologyDetector:
         tf_index: List[Tuple[str, Dict[str, Any]]] = []
         uri_index: List[Tuple[str, Dict[str, Any]]] = []
         import_index: List[Tuple[str, Dict[str, Any]]] = []
+        js_import_index: List[Tuple[str, Dict[str, Any]]] = []  # `js_imports`: only matched in JS/TS files
         code_index: List[Tuple["re.Pattern[str]", Dict[str, Any]]] = []
 
         for spec in self.catalog:
@@ -125,6 +138,8 @@ class TechnologyDetector:
                 uri_index.append((prefix.lower(), spec))
             for imp in spec.get("imports") or []:
                 import_index.append((imp.lower(), spec))
+            for imp in spec.get("js_imports") or []:
+                js_import_index.append((imp.lower(), spec))
 
         def record(
             spec: Dict[str, Any],
@@ -235,9 +250,8 @@ class TechnologyDetector:
                         record(spec, "high", rel, symbol=f"{res_type}.{res_name}", detail="terraform")
 
         # 6. URI prefixes & code imports across text/code/config files
-        code_suffixes = {".py", ".js", ".ts", ".jsx", ".tsx", ".java", ".go", ".php", ".sql", ".yml", ".yaml", ".json", ".toml", ".ini", ".cfg", ".conf", ".sh"}
         for fpath in ctx.files:
-            if fpath.suffix.lower() not in code_suffixes and not fpath.name.lower().startswith(".env"):
+            if fpath.suffix.lower() not in _CODE_SCAN_SUFFIXES and not fpath.name.lower().startswith(".env"):
                 continue
             text = ctx.read_text(fpath)
             if not text:
@@ -267,19 +281,19 @@ class TechnologyDetector:
                     mod = (m.group(1) or m.group(2) or "").lower()
                     for imp, spec in import_index:
                         if mod == imp or mod.startswith(f"{imp}."):
-                            record(spec, "medium", rel, symbol=mod, detail="python import")
-            elif fpath.suffix.lower() in {".js", ".ts", ".jsx", ".tsx"}:
+                            record(spec, "medium", rel, symbol=_import_symbol(mod), detail="python import")
+            elif fpath.suffix.lower() in JS_TS_SUFFIXES:
                 for m in _JS_IMPORT_RE.finditer(text):
                     mod = (m.group(1) or m.group(2) or "").lower()
-                    for imp, spec in import_index:
+                    for imp, spec in (*import_index, *js_import_index):
                         if mod == imp or mod.startswith(f"{imp}/"):
-                            record(spec, "medium", rel, symbol=mod, detail="js/ts import")
+                            record(spec, "medium", rel, symbol=_import_symbol(mod), detail="js/ts import")
             elif fpath.suffix.lower() == ".php":
                 for m in _PHP_USE_RE.finditer(text):
                     mod = m.group(1).lower()
                     for imp, spec in import_index:
                         if mod == imp or mod.startswith(f"{imp}\\"):
-                            record(spec, "medium", rel, symbol=m.group(1), detail="php use")
+                            record(spec, "medium", rel, symbol=_import_symbol(m.group(1)), detail="php use")
 
         entries = sorted(
             (acc.to_entry() for acc in accs.values()),

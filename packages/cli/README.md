@@ -17,12 +17,12 @@ The CLI is organized by responsibility:
 
 ```bash
 # Install from PyPI:
-pip install "irides-cli>=0.3.0"
+pip install "irides-cli>=0.4.0"
 # With Prism, Enrichment, and Redis support:
 pip install "irides-cli[prism]"
 pip install "irides-cli[enrichment]"
 pip install "irides-cli[agent]"       # opt-in agentic mode for prism + enrichment (google-re2, litellm)
-pip install "irides-cli[all]"         # Redis + prism[all] + enrichment[agent] (0.3.0)
+pip install "irides-cli[all]"         # Redis + prism[all] + enrichment[agent] (0.4.0)
 
 # Or editable install from this monorepo:
 pip install -e ./packages/core -e ./packages/cli -e ./packages/prism -e ./packages/enrichment

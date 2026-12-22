@@ -10,11 +10,11 @@ from irides_core import ConfidenceLevel, DocEvidence
 
 from ..context import AddInstanceFn
 from .buckets import CONFIDENCE_RANK, InstanceBucket
-from .paths import is_fixture_path, line_of
+from .paths import JS_TS_SUFFIXES, is_fixture_path, line_of
 
 
 # Amazon Athena
-ATHENA_SUFFIXES = frozenset({".py", ".js", ".ts", ".jsx", ".tsx", ".java", ".php"})
+ATHENA_SUFFIXES = frozenset({".py", ".java", ".php"} | JS_TS_SUFFIXES)
 # Call triggers: extraction is scoped to the argument span of these calls (kind, regex, confidence, detail)
 _ATHENA_CALL_TRIGGERS: Tuple[Tuple["re.Pattern[str]", str, ConfidenceLevel, str], ...] = (
     (re.compile(r"""\b(?:client|resource)\(\s*['"]athena['"]"""), "client", "high", "boto3 athena client"),

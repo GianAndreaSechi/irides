@@ -14,7 +14,7 @@ You can use `irides` locally from the CLI or Python without starting Redis, Dock
 
 ```bash
 # From PyPI (recommended):
-pip install "irides-cli[all]"      # 0.3.0: core[redis] + prism[all] + enrichment[agent]
+pip install "irides-cli[all]"      # 0.4.0: core[redis] + prism[all] + enrichment[agent]
 # pip install "irides-cli[agent]"  # only the opt-in agentic extras (google-re2, litellm)
 
 # Or editable install from this monorepo:
@@ -154,7 +154,7 @@ irides/
 
 ```bash
 # From PyPI (standalone binary `irides-prism`, or as `irides prism` plugin):
-pip install "irides-prism>=0.3.0"
+pip install "irides-prism>=0.4.1"
 pip install "irides-prism[agent]"   # opt-in --agentic mode (litellm + google-re2)
 pip install "irides-cli[prism]"
 

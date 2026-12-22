@@ -181,6 +181,7 @@ technologies:
     category: Databases & Caching
     purpose: Relational database
     packages: [psycopg2, psycopg2-binary, psycopg, asyncpg, pg, "@prisma/client", ext-pdo_pgsql, ext-pgsql]
+    js_imports: ["pg"]  # JS/TS files only (a Python `import pg` is a different library)
     docker_images: ["postgres", "postgis/postgis", "timescale/timescaledb"]
     terraform_prefixes: ["aws_db_instance", "aws_rds_cluster", "google_sql_database", "azurerm_postgresql"]
     uri_prefixes: ["postgresql://", "postgres://", "jdbc:postgresql://"]
@@ -190,6 +191,7 @@ technologies:
     category: Databases & Caching
     purpose: Relational database
     packages: [mysql-connector-python, pymysql, mysqlclient, mysql2, aiomysql, ext-pdo_mysql, ext-mysqli, ext-mysqlnd]
+    js_imports: ["mysql2"]
     docker_images: ["mysql", "mariadb"]
     uri_prefixes: ["mysql://", "mariadb://", "jdbc:mysql://"]
 
@@ -198,6 +200,7 @@ technologies:
     category: Databases & Caching
     purpose: Embedded relational database
     packages: [aiosqlite, better-sqlite3, sqlite3, ext-pdo_sqlite, ext-sqlite3]
+    js_imports: ["better-sqlite3", "sqlite3"]  # Python `import sqlite3` is stdlib: not a signal
     uri_prefixes: ["sqlite:///"]
 
   - canonical_id: mongodb
@@ -205,6 +208,7 @@ technologies:
     category: Databases & Caching
     purpose: Document NoSQL database
     packages: [pymongo, motor, mongoose, mongodb, mongodb/mongodb, doctrine/mongodb-odm, ext-mongodb]
+    js_imports: ["mongodb", "mongoose"]
     docker_images: ["mongo"]
     uri_prefixes: ["mongodb://", "mongodb+srv://"]
 
@@ -213,6 +217,7 @@ technologies:
     category: Databases & Caching
     purpose: In-memory cache, streams, and message broker
     packages: [redis, aioredis, ioredis, "@redis/client", predis/predis, ext-redis]
+    js_imports: ["redis", "ioredis", "@redis/client"]
     docker_images: ["redis", "bitnami/redis"]
     terraform_prefixes: ["aws_elasticache_"]
     uri_prefixes: ["redis://", "rediss://"]
@@ -321,6 +326,54 @@ technologies:
     purpose: TypeScript/Node.js ORM and schema migrations
     packages: [prisma, "@prisma/client"]
     files: ["schema.prisma"]
+
+  - canonical_id: typeorm
+    name: TypeORM
+    category: Frameworks & Runtime
+    purpose: TypeScript/Node.js ORM (entities and migrations)
+    packages: [typeorm, "@nestjs/typeorm"]
+    imports: ["typeorm"]
+
+  - canonical_id: sequelize
+    name: Sequelize
+    category: Frameworks & Runtime
+    purpose: Node.js SQL ORM (models and migrations)
+    packages: [sequelize, sequelize-typescript, "@nestjs/sequelize"]
+    imports: ["sequelize", "sequelize-typescript"]
+
+  - canonical_id: objection
+    name: Objection.js
+    category: Frameworks & Runtime
+    purpose: Node.js ORM built on Knex
+    packages: [objection]
+    imports: ["objection"]
+
+  - canonical_id: knex
+    name: Knex.js
+    category: Frameworks & Runtime
+    purpose: Node.js SQL query builder and migrations
+    packages: [knex]
+    imports: ["knex"]
+
+  - canonical_id: drizzle-orm
+    name: Drizzle ORM
+    category: Frameworks & Runtime
+    purpose: TypeScript SQL ORM and schema migrations
+    packages: [drizzle-orm, drizzle-kit]
+    imports: ["drizzle-orm"]
+
+  - canonical_id: mongoose
+    name: Mongoose
+    category: Frameworks & Runtime
+    purpose: Node.js MongoDB object modeling (ODM)
+    packages: [mongoose]
+
+  - canonical_id: nestjs
+    name: NestJS
+    category: Frameworks & Runtime
+    purpose: Node.js server-side application framework
+    packages: ["@nestjs/core", "@nestjs/common"]
+    imports: ["@nestjs/core", "@nestjs/common"]
 
   - canonical_id: spring-boot
     name: Spring Boot

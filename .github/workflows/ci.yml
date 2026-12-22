@@ -48,6 +48,20 @@ jobs:
           /tmp/wheel-test-env/bin/irides prism --help > /dev/null
           /tmp/wheel-test-env/bin/irides enrich --help > /dev/null
 
+      - name: Verify standalone prism wheel without irides-cli
+        run: |
+          python -m venv /tmp/prism-only-env
+          /tmp/prism-only-env/bin/pip install --upgrade pip
+          /tmp/prism-only-env/bin/pip install ./packages/core/dist/*.whl ./packages/prism/dist/*.whl
+          /tmp/prism-only-env/bin/python -c "import importlib.util,sys; sys.exit(importlib.util.find_spec('irides_cli') is not None)"
+          /tmp/prism-only-env/bin/irides-prism --help > /dev/null
+          fixture="$(mktemp -d)"
+          mkdir -p "$fixture/proj" "$fixture/out"
+          echo "psycopg2-binary" > "$fixture/proj/requirements.txt"
+          STORAGE_METADATA_DIR="$fixture/storage/metadata" STORAGE_EXPORT_DIR="$fixture/storage/exports" \
+            /tmp/prism-only-env/bin/irides-prism "$fixture/proj" --output-dir "$fixture/out" > /dev/null
+          test -n "$(find "$fixture/out" -name database.md)"
+
       - name: Run SQLite CLI smoke test
         run: |
           python examples/sqlite_demo/setup_demo.py

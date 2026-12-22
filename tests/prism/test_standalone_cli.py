@@ -24,6 +24,33 @@ def test_standalone_help_without_irides_cli(tmp_path):
     assert "--output-dir" in result.stdout
 
 
+def test_standalone_scan_without_irides_cli(tmp_path):
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "requirements.txt").write_text("psycopg2-binary\n", encoding="utf-8")
+    out_dir = tmp_path / "out"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.modules['irides_cli'] = None; "
+            "from irides_prism.cli.standalone import main; "
+            f"raise SystemExit(main([{str(proj)!r}, '--output-dir', {str(out_dir)!r}]))",
+        ],
+        env={
+            **os.environ,
+            "PYTHONPATH": os.pathsep.join(sys.path),
+            "STORAGE_METADATA_DIR": str(tmp_path / "storage" / "metadata"),
+            "STORAGE_EXPORT_DIR": str(tmp_path / "storage" / "exports"),
+        },
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert list(out_dir.rglob("database.md"))
+
+
 def test_standalone_cli_parser_has_no_irides_cli_dependency():
     parser = build_standalone_parser()
     args = parser.parse_args(

@@ -16,7 +16,7 @@ from irides_core import (
 from .athena import ATHENA_SUFFIXES, AthenaCollector, scan_athena_code, scan_athena_env
 from ..context import ScanContext
 from .buckets import InstanceBucket, TableBucket
-from .doubts import build_doubts
+from .doubts import JS_ORM_TECH_IDS, build_doubts
 from .infra import (
     is_php_config_path,
     scan_compose,
@@ -28,7 +28,13 @@ from .infra import (
 )
 from .orm import scan_java_code, scan_js_ts_code, scan_php_code, scan_prisma, scan_python_code
 from .sql import has_placeholder, is_system_catalog, is_valid_table_name, scan_sql_file
+from .paths import JS_TS_SUFFIXES
 
+
+_URI_ENV_SUFFIXES = frozenset(
+    {".py", ".php", ".java", ".go", ".yml", ".yaml", ".json", ".toml", ".ini", ".cfg", ".conf", ".properties", ".example", ".sample", ".template", ".dist"}
+    | JS_TS_SUFFIXES
+)
 
 _TECH_TO_DB_TYPE = {
     "postgresql": "postgres",
@@ -159,9 +165,7 @@ class DatabaseDetector:
         for fpath in ctx.files:
             suffix = fpath.suffix.lower()
             rel = ctx.rel_path(fpath)
-            if suffix not in {
-                ".py", ".php", ".js", ".ts", ".jsx", ".tsx", ".java", ".go", ".yml", ".yaml", ".json", ".toml", ".ini", ".cfg", ".conf", ".properties", ".example", ".sample", ".template", ".dist",
-            } and not fpath.name.lower().startswith(".env"):
+            if suffix not in _URI_ENV_SUFFIXES and not fpath.name.lower().startswith(".env"):
                 continue
             text = ctx.read_text(fpath)
             if not text:
@@ -192,7 +196,7 @@ class DatabaseDetector:
                 text = ctx.read_text(fpath)
                 if text:
                     scan_python_code(text, rel, add_table, note_unparsed)
-            elif suffix in {".js", ".ts", ".jsx", ".tsx"}:
+            elif suffix in JS_TS_SUFFIXES:
                 text = ctx.read_text(fpath)
                 if text:
                     scan_js_ts_code(text, rel, add_table, note_unparsed)
@@ -238,6 +242,12 @@ class DatabaseDetector:
                 if bucket.db_type is None:
                     bucket.db_type = default_db_type
                     bucket.type_inferred = True
+            # An inferred type can now collide with the same table found with that explicit type (e.g. Drizzle `pgTable`
+            # + embedded SQL): fold the inferred bucket into the explicit one so the table is reported once.
+            for key in [k for k, b in tables.items() if b.type_inferred]:
+                explicit = tables.get((key[0], key[1], key[2], default_db_type))
+                if explicit is not None and explicit is not tables[key]:
+                    explicit.merge(tables.pop(key))
 
         sorted_instances = sorted(
             (b.to_entry() for b in instances.values()),
@@ -262,6 +272,20 @@ class DatabaseDetector:
                 if tech.canonical_id in {"doctrine", "laravel"}:
                     php_orm_techs[tech.canonical_id] = tech.evidence[0] if tech.evidence else None
 
+        js_project: Optional[DocEvidence] = None
+        pkg_json = ctx.files_named("package.json")
+        if pkg_json:
+            js_project = DocEvidence(path=ctx.rel_path(pkg_json[0]), detail="package.json")
+        else:
+            js_files = [f for f in ctx.files if f.suffix.lower() in JS_TS_SUFFIXES]
+            if js_files:
+                js_project = DocEvidence(path=ctx.rel_path(js_files[0]), detail="js/ts source")
+        js_orm_techs: Dict[str, Optional[DocEvidence]] = {}
+        if js_project is not None and technology_doc is not None:
+            for tech in technology_doc.technologies:
+                if tech.canonical_id in JS_ORM_TECH_IDS:
+                    js_orm_techs[tech.canonical_id] = tech.evidence[0] if tech.evidence else None
+
         doubts = build_doubts(
             sorted_instances,
             sorted_tables,
@@ -274,6 +298,8 @@ class DatabaseDetector:
             system_access=sorted(system_access),
             php_project=php_project,
             php_orm_techs=php_orm_techs,
+            js_project=js_project,
+            js_orm_techs=js_orm_techs,
         )
 
         return DatabaseOverviewDoc(

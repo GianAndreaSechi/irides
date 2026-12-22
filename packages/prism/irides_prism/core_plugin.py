@@ -12,7 +12,7 @@ class PrismPlugin:
     """DiscoveryPlugin implementation exposing `irides-prism` via `irides_core`."""
 
     name = "prism"
-    version = "0.4.0"
+    version = "0.4.1"
     capability = "discovery"
 
     def run(self, options: PrismOptions | dict[str, Any]) -> PrismReport:
