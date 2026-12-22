@@ -1,6 +1,27 @@
 import json
+import os
+import subprocess
+import sys
 
 from irides_prism.cli.standalone import build_standalone_parser, main as prism_main
+
+
+def test_standalone_help_without_irides_cli(tmp_path):
+    # Start fresh so imports cached by other tests cannot mask the dependency.
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.modules['irides_cli'] = None; "
+            "from irides_prism.cli.standalone import main; main(['--help'])",
+        ],
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--output-dir" in result.stdout
 
 
 def test_standalone_cli_parser_has_no_irides_cli_dependency():
