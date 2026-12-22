@@ -1,4 +1,4 @@
-# Core (`irides_core` — v0.3.0)
+# Core (`irides_core` — v0.4.0)
 
 Shared Python library used by the **CLI**, **Prism**, **Enrichment**, **API**, and **Workers** (`worker`, `worker_prism`, and `worker_enrichment`). As of `0.2.0`, `irides_core` is the canonical domain-organized package (`db/`, `contracts/`, `ai/`, `jobs/`, `config/`) and `redis` is an optional extra (`irides-core[redis]`).
 
@@ -10,7 +10,7 @@ Both canonical `import irides_core...` and legacy `import core.db_connector...` 
 
 ```text
 packages/core/
-├── irides_core/                    # Canonical domain-organized package (v0.3.0)
+├── irides_core/                    # Canonical domain-organized package (v0.4.0)
 │   ├── ai/
 │   │   └── ai_service.py           # LLMJsonClient + AIDocumentationService (LiteLLM)
 │   ├── config/
@@ -208,7 +208,7 @@ DB activation vars — see [root README](https://github.com/GianAndreaSechi/irid
 
 ```bash
 # Install from PyPI (SQLite built-in, no Redis required):
-pip install "irides-core>=0.3.0"
+pip install "irides-core>=0.4.0"
 # Agent extras (litellm + google-re2; also part of `[all]`):
 pip install "irides-core[agent]"
 
