@@ -169,6 +169,44 @@ irides prism ./my-monorepo --mode monorepo --output-dir ./irides/prism
 
 ---
 
+### Reading a generated database.md
+
+Try a copy of the SQLite demo outside the repository so Prism scans just
+the example. Add one unused dependency to see how Prism flags uncertain
+evidence. You do not need to install DuckDB or start a database.
+
+```bash
+workdir=$(mktemp -d) || exit 1
+cp -R examples/sqlite_demo "$workdir/prism-example"
+echo duckdb > "$workdir/prism-example/requirements.txt"
+irides-prism "$workdir/prism-example" --mode single --output-dir "$workdir/prism-output"
+```
+
+From `$workdir/prism-output/prism-example/database.md`:
+
+```markdown
+## Database Instances
+
+| Type | Instance / DB | Host | Confidence | Evidence |
+| --- | --- | --- | --- | --- |
+| duckdb _(dependency only)_ |  |  | low | `requirements.txt` |
+| sqlite | `./demo.sqlite` |  | high | `irides.yaml (demo_sqlite)` |
+
+## Tables Involved
+
+_No tables detected._
+
+## Doubts / to verify
+
+| Kind | Subject | Reason | Evidence |
+| --- | --- | --- | --- |
+| dependency_only_instance | `duckdb` | Only declared as a dependency (manifest / technology stack); no code, config or infrastructure usage was found. | `requirements.txt` |
+```
+
+The SQLite row points to a configured database file. The DuckDB row
+only proves that a package is listed. Follow the evidence in **Doubts /
+to verify** before treating DuckDB as a database the application uses.
+
 ## Catalog & Markdown Enrichment (`irides-enrichment`)
 
 After running `describe` and/or `prism`, **`irides-enrichment`** (`irides enrich`) links and enriches the generated documentation:
